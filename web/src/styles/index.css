@@ -99,7 +99,6 @@ header p {
 
 .card-title-log {
   font-size: 0.88rem;
-  margin-top: auto;
 }
 
 .connection-bar {
@@ -644,6 +643,56 @@ header p {
 }
 
 /* Log Box */
+.log-panel {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.log-panel.is-resizing {
+  user-select: none;
+}
+
+.log-resize-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 12px;
+  margin-bottom: -4px;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.log-resize-handle:hover,
+.log-resize-handle:focus-visible,
+.log-panel.is-resizing .log-resize-handle {
+  background: rgba(56, 189, 248, 0.12);
+  outline: none;
+}
+
+.log-resize-grip {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: #334155;
+  transition: background-color 0.15s ease;
+}
+
+.log-resize-handle:hover .log-resize-grip,
+.log-resize-handle:focus-visible .log-resize-grip,
+.log-panel.is-resizing .log-resize-grip {
+  background: var(--accent);
+}
+
+.log-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .log-box {
   background: #070b13;
   border: 1px solid #1e293b;
