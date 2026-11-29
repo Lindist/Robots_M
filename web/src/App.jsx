@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import CalibrationTab from './components/CalibrationTab';
 import CodeIdeTab from './components/CodeIdeTab';
 import ConnectionPanel from './components/ConnectionPanel';
@@ -7,7 +7,8 @@ import ManualControlTab from './components/ManualControlTab';
 import PinStatusGrid from './components/PinStatusGrid';
 import RobotSvgModel from './components/RobotSvgModel';
 import ScriptProgressBar from './components/ScriptProgressBar';
-import { ACTION_PIN_MAP, DEFAULT_SCRIPT, INITIAL_PINS } from './constants/robot';
+import { ACTION_PIN_MAP, DEFAULT_SCRIPT, DEFAULT_SENSORS, INITIAL_PINS } from './constants/robot';
+import { useKeyboardInput } from './hooks/useKeyboardInput';
 import { useRobotConnection } from './hooks/useRobotConnection';
 import { useRobotLogs } from './hooks/useRobotLogs';
 import { useRobotSimulation } from './hooks/useRobotSimulation';
@@ -20,6 +21,15 @@ const TABS = [
   { id: 'calibration', label: '⚙️ ตั้งค่าเวลา' },
 ];
 
+function extractSensorValue(sensors, method, target) {
+  const m = String(method || '').toLowerCase();
+  const t = String(target || '').toLowerCase();
+  if (m === 'distance' || t === 'distance') return sensors.distance;
+  if (m === 'analog' || t === 'a0') return sensors.a0;
+  if (m === 'digital' || t === 'd0') return sensors.d0;
+  return sensors.distance;
+}
+
 export default function App() {
   const [ip, setIp] = useState('192.168.4.1');
   const [port, setPort] = useState('81');
@@ -28,6 +38,8 @@ export default function App() {
 
   const [code, setCode] = useState(DEFAULT_SCRIPT);
   const [calibration, setCalibration] = useState(() => loadCalibration());
+  const [sensors, setSensors] = useState(DEFAULT_SENSORS);
+  const sensorsRef = useRef(DEFAULT_SENSORS);
 
   const [action, setAction] = useState('STOP');
   const [pins, setPins] = useState(INITIAL_PINS);
@@ -43,10 +55,33 @@ export default function App() {
     }
   }, []);
 
-  const { simRunning, simRunningRef, startSimulation, stopSimulation } = useRobotSimulation({
+  const {
+    simRunning,
+    simRunningRef,
+    liveSnapshot,
+    startSimulation,
+    startAstProgram,
+    stopSimulation,
+  } = useRobotSimulation({
     onStepAction: applyActionLocally,
     onProgress: setProgress,
+    onLog: addLog,
   });
+
+  const keyboard = useKeyboardInput(activeTab === 'ide' && simRunning);
+
+  const updateSensorsState = useCallback((nextSensors) => {
+    sensorsRef.current = nextSensors;
+    setSensors(nextSensors);
+  }, []);
+
+  const handleSensorChange = useCallback((field, value) => {
+    setSensors((prev) => {
+      const updated = { ...prev, [field]: value };
+      sensorsRef.current = updated;
+      return updated;
+    });
+  }, []);
 
   const handleRobotState = useCallback(({ action: nextAction, pins: nextPins }) => {
     if (simRunningRef.current) return;
@@ -89,13 +124,14 @@ export default function App() {
     applyActionLocally('STOP');
   }, [applyActionLocally]);
 
-  const { isConnected, isConnecting, toggleConnection, sendJson } = useRobotConnection({
+  const { isConnected, isConnecting, toggleConnection, sendJson, requestSensors } = useRobotConnection({
     addLog,
     onRobotState: handleRobotState,
     onScriptStep: handleScriptStep,
     onScriptDone: handleScriptDone,
     onScriptDeleted: handleScriptDeleted,
     onConfigLoaded: handleConfigLoaded,
+    onSensorsUpdate: updateSensorsState,
     onDisconnectReset: handleDisconnectReset,
   });
 
@@ -132,16 +168,43 @@ export default function App() {
     });
   }, [calibration, isConnected, sendJson]);
 
+  const handleFetchBoardSensors = useCallback(async () => {
+    const latest = await requestSensors(sensorsRef.current);
+    addLog(`📡 Sensor: distance=${latest.distance}cm, D0=${latest.d0}, A0=${latest.a0}`, 'rx');
+  }, [addLog, requestSensors]);
+
   const handleSimulate = useCallback(() => {
     if (compileResult.error) return;
     setBadgeOverride(null);
+
+    if (document.activeElement?.tagName === 'TEXTAREA') {
+      document.activeElement.blur();
+    }
+
+    if (compileResult.isLive) {
+      addLog(`▶️ จำลองโปรแกรม Live AST (${compileResult.liveReason})`, 'tx');
+      startAstProgram(compileResult.ast, {
+        calibration,
+        onAction: async (act) => {
+          applyActionLocally(act);
+        },
+        readSensor: async (method, target) => extractSensorValue(sensorsRef.current, method, target),
+        keyboard,
+      });
+      return;
+    }
+
     addLog(`▶️ จำลองบน SVG (${compileResult.steps.length} ขั้นตอน)`, 'tx');
     startSimulation(compileResult.steps);
-  }, [addLog, compileResult, startSimulation]);
+  }, [addLog, applyActionLocally, calibration, compileResult, keyboard, startAstProgram, startSimulation]);
 
   const handleUpload = useCallback(() => {
     stopSimulation();
     if (compileResult.error) return;
+    if (compileResult.isLive) {
+      window.alert('โค้ดนี้ใช้คำสั่ง Sensor / Keyboard แบบ Real-time กรุณากดปุ่ม Run Live ขณะเชื่อมต่อบอร์ด');
+      return;
+    }
     if (!isConnected) {
       window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Upload');
       return;
@@ -155,9 +218,41 @@ export default function App() {
       window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Run');
       return;
     }
+
+    if (compileResult.isLive && !compileResult.error) {
+      if (document.activeElement?.tagName === 'TEXTAREA') {
+        document.activeElement.blur();
+      }
+      addLog('🚀 เริ่มรันโหมด Live บนหุ่นยนต์จริง (อ่านค่าเซนเซอร์จากบอร์ด)', 'tx');
+      startAstProgram(compileResult.ast, {
+        calibration,
+        onAction: async (act) => {
+          applyActionLocally(act);
+          sendJson({ cmd: act });
+        },
+        readSensor: async (method, target) => {
+          const live = await requestSensors(sensorsRef.current);
+          return extractSensorValue(live, method, target);
+        },
+        keyboard,
+      });
+      return;
+    }
+
     sendJson({ cmd: 'RUN_SCRIPT' });
     addLog('🚀 สั่ง Run Robot (รันโปรแกรมจาก Flash บนบอร์ด)', 'tx');
-  }, [addLog, isConnected, sendJson, stopSimulation]);
+  }, [
+    addLog,
+    applyActionLocally,
+    calibration,
+    compileResult,
+    isConnected,
+    keyboard,
+    requestSensors,
+    sendJson,
+    startAstProgram,
+    stopSimulation,
+  ]);
 
   const handleDeleteBoardScript = useCallback(() => {
     stopSimulation();
@@ -216,7 +311,7 @@ export default function App() {
     <>
       <header>
         <h1>🤖 ESP8266 Robot Web IDE</h1>
-        <p>เขียนโปรแกรม + จำลอง + ส่งคำสั่งไปยังหุ่นยนต์จริงผ่าน WebSocket | โปรแกรมถูกบันทึกถาวรบน Flash</p>
+        <p>เขียนโปรแกรม + จำลอง + ส่งคำสั่งไปยังหุ่นยนต์จริงผ่าน WebSocket | รองรับตัวแปร ลูป เงื่อนไข เซนเซอร์ คีย์บอร์ด</p>
       </header>
 
       <div className="container">
@@ -259,7 +354,13 @@ export default function App() {
             <CodeIdeTab
               code={code}
               compileResult={compileResult}
+              sensors={sensors}
+              lastKey={keyboard.lastKey}
+              variables={liveSnapshot.variables}
+              isConnected={isConnected}
               onCodeChange={setCode}
+              onChangeSensor={handleSensorChange}
+              onFetchBoardSensors={handleFetchBoardSensors}
               onSimulate={handleSimulate}
               onUpload={handleUpload}
               onRunRobot={handleRunRobot}

@@ -1,47 +1,209 @@
-# โครงการหุ่นยนต์ 3 ล้อควบคุมด้วย ESP8266 (4 ขา: D1, D2, D3, D4)
+# โครงการหุ่นยนต์ 3 ล้อควบคุมด้วย ESP8266 + React Web IDE
 
-ระบบควบคุมหุ่นยนต์ 3 ล้อ (Differential Drive) ผ่าน **WebSocket** บน Private IP โดยใช้ **4 ขาควบคุมหลัก**:
-* **D1 (GPIO5):** ล้อ 1 เดินหน้า (M1 FWD)
-* **D2 (GPIO4):** ล้อ 1 ถอยหลัง (M1 REV)
-* **D3 (GPIO0):** ล้อ 2 เดินหน้า (M2 FWD)
-* **D4 (GPIO2):** ล้อ 2 ถอยหลัง (M2 REV) — *ตรงกับไฟ Built-in Blue LED บนบอร์ด Wemos D1 Mini*
+ระบบควบคุมและเขียนโปรแกรมหุ่นยนต์ 3 ล้อ (Differential Drive) ผ่าน **WebSocket (Port 81)** บน WiFi SoftAP พร้อมหน้าเว็บ **React Web IDE** ที่รองรับทั้งการจำลองบน SVG, การบันทึกโปรแกรม (`/script.json`) และการตั้งค่า (`/config.json`) ลง **LittleFS** บน Flash ของบอร์ด
 
 ---
 
-## 🔌 ตารางการต่อวงจร 4 ขา (D1, D2, D3, D4)
+## 🔌 ตารางการต่อวงจร (Wemos D1 Mini / ESP8266)
 
-| ขาบนบอร์ด Wemos D1 Mini | GPIO | ฟังก์ชันควบคุม | การต่อ LED จำลองบน Breadboard |
-| :---: | :---: | :---: | :---: |
-| **D1** | GPIO5 | ล้อ 1 เดินหน้า (M1 FWD) | ขา Anode (+) ของ LED 1 ผ่าน R 330Ω ลง GND |
-| **D2** | GPIO4 | ล้อ 1 ถอยหลัง (M1 REV) | ขา Anode (+) ของ LED 2 ผ่าน R 330Ω ลง GND |
-| **D3** | GPIO0 | ล้อ 2 เดินหน้า (M2 FWD) | ขา Anode (+) ของ LED 3 ผ่าน R 1kΩ ลง GND *(ดูหมายเหตุเรื่องบูต)* |
-| **D4** | GPIO2 | ล้อ 2 ถอยหลัง (M2 REV) | **ใช้ไฟ LED สีน้ำเงินบนบอร์ดได้ทันที** หรือต่อ LED 4 เพิ่มเติม |
-| **G** | GND | กราวด์ร่วม | ต่อกับขา Cathode (-) ของ LED ทุกดวง |
+### 1. ขาควบคุมมอเตอร์ (4 ขา)
+| ขาบนบอร์ด | GPIO | ฟังก์ชันควบคุม |
+| :---: | :---: | :--- |
+| **D1** | GPIO5 | ล้อ 1 เดินหน้า (M1 FWD) |
+| **D2** | GPIO4 | ล้อ 1 ถอยหลัง (M1 REV) |
+| **D5** | GPIO14 | ล้อ 2 เดินหน้า (M2 FWD) |
+| **D6** | GPIO12 | ล้อ 2 ถอยหลัง (M2 REV) |
 
-> ⚠️ **ข้อควรระวังสำคัญสำหรับขา D3 (GPIO0):**
-> ขา D3 เป็นขาเลือกโหมด Flash/Boot ของ ESP8266 ขณะเปิดเครื่อง ขานี้จะต้องมีสถานะเป็น HIGH (มีตัวต้านทานดึงไฟ 3.3V อยู่แล้วบนบอร์ด Wemos) หากต่อ LED ไปที่กราวด์ (GND) ให้ใช้ตัวต้านทานอย่างน้อย **1kΩ** เพื่อไม่ให้แรงดันตกตอนเปิดเครื่องจนบอร์ดบูตไม่ขึ้น
+### 2. ขาเซนเซอร์ (Sensor Pins)
+| ขาบนบอร์ด | GPIO | ฟังก์ชัน | คำสั่งใน Web IDE |
+| :---: | :---: | :--- | :--- |
+| **D7** | GPIO13 | Ultrasonic `TRIG` (HC-SR04) | `sensor.distance()` |
+| **D8** | GPIO15 | Ultrasonic `ECHO` (HC-SR04) | `sensor.distance()` (คืนค่าเป็น cm, timeout = `999`) |
+| **D0** | GPIO16 | Digital Sensor Input (`0` / `1`) | `sensor.digital("D0")` |
+| **A0** | ADC0 | Analog Sensor Input (`0` - `1023`) | `sensor.analog()` |
 
 ---
 
-## 📊 ตาราง Logic การทำงานของ 4 ขา
+## 📊 ตาราง Logic การทำงานของมอเตอร์
 
-| คำสั่ง (Action) | D1 (M1 FWD) | D2 (M1 REV) | D3 (M2 FWD) | D4 (M2 REV) | การเคลื่อนที่ |
+| คำสั่ง (Action) | D1 (M1 FWD) | D2 (M1 REV) | D5 (M2 FWD) | D6 (M2 REV) | การเคลื่อนที่ |
 | :---: | :---: | :---: | :---: | :---: | :--- |
-| **FORWARD (เดินหน้า)** | **1 (HIGH)** | 0 (LOW) | **1 (HIGH)** | 0 (LOW) | ล้อ 1 เดินหน้า + ล้อ 2 เดินหน้า |
-| **BACKWARD (ถอยหลัง)** | 0 (LOW) | **1 (HIGH)** | 0 (LOW) | **1 (HIGH)** | ล้อ 1 ถอยหลัง + ล้อ 2 ถอยหลัง (ไฟบอร์ด D4 ติด) |
-| **LEFT (เลี้ยวซ้าย)** | 0 (LOW) | **1 (HIGH)** | **1 (HIGH)** | 0 (LOW) | ล้อ 1 ถอยหลัง + ล้อ 2 เดินหน้า (หมุนซ้าย) |
-| **RIGHT (เลี้ยวขวา)** | **1 (HIGH)** | 0 (LOW) | 0 (LOW) | **1 (HIGH)** | ล้อ 1 เดินหน้า + ล้อ 2 ถอยหลัง (หมุนขวา) |
-| **STOP (หยุด)** | 0 (LOW) | 0 (LOW) | 0 (LOW) | 0 (LOW) | ดับทุกขา หุ่นยนต์หยุดนิ่ง |
+| **FORWARD** | **1** | 0 | **1** | 0 | ล้อ 1 เดินหน้า + ล้อ 2 เดินหน้า |
+| **BACKWARD** | 0 | **1** | 0 | **1** | ล้อ 1 ถอยหลัง + ล้อ 2 ถอยหลัง |
+| **LEFT** | 0 | **1** | **1** | 0 | ล้อ 1 ถอยหลัง + ล้อ 2 เดินหน้า (หมุนซ้าย) |
+| **RIGHT** | **1** | 0 | 0 | **1** | ล้อ 1 เดินหน้า + ล้อ 2 ถอยหลัง (หมุนขวา) |
+| **STOP** | 0 | 0 | 0 | 0 | ดับทุกขา หุ่นยนต์หยุดนิ่ง |
 
 ---
 
-## 🚀 วิธีการทดสอบ
+## 🚀 วิธีเริ่มต้นใช้งาน
 
-1. อัปโหลดโค้ด [esp8266/esp8266_robot.ino](file:///d:/allproject/Robots/esp8266/esp8266_robot.ino) ลงบอร์ด Wemos D1 Mini
-2. สังเกตไฟกะพริบ 3 ครั้งที่บอร์ด เพื่อยืนยันว่าระบบบูตสำเร็จ
-3. เชื่อมต่อ WiFi ของบอร์ด: **`Robot_ESP8266`** (รหัสผ่าน `password123`)
-4. ดับเบิลคลิกเปิดไฟล์ [web/index.html](file:///d:/allproject/Robots/web/index.html) บนคอมพิวเตอร์
-5. กดปุ่ม **"เชื่อมต่อ"**
-6. ทดลองกดปุ่ม **W, A, S, D** หรือปุ่มบนหน้าจอ แล้วสังเกต:
-   * **หน้าจอ:** โมเดล SVG และการ์ดสถานะของ PIN D1, D2, D3, D4 จะเปลี่ยนเป็น 1 (ON) / 0 (OFF) ตามทิศทาง
-   * **ตัวบอร์ด:** ขา D1-D4 จ่ายไฟออกไปตามคำสั่งทันที!
+1. อัปโหลดโค้ด [esp8266_robot.ino](file:///d:/allproject/Robots/esp8266/esp8266_robot/esp8266_robot.ino) ลงบอร์ด ESP8266
+2. เชื่อมต่อ WiFi ของบอร์ด: **`Robot_ESP8266`** (รหัสผ่าน `password123`)
+3. รันหน้าเว็บ React Web IDE:
+   ```powershell
+   cd D:\allproject\Robots\web
+   npm install
+   npm run dev
+   ```
+4. กดปุ่ม **"เชื่อมต่อ"** (`192.168.4.1` Port `81`)
+
+---
+
+## 📘 คู่มือคำสั่งโปรแกรมมิ่ง (Robot Script Language)
+
+> **โหมดการทำงานอัตโนมัติ:**
+> - **Static Mode (Flash):** โค้ดที่ใช้คำสั่งพื้นฐาน, ตัวแปร, `if/else`, `repeat`, `for`, `while` แบบมีขอบเขต จะคอมไพล์เป็นขั้นตอน (สูงสุด 50 ขั้นตอน) เพื่อ **⬆️ Upload** ลง `/script.json` บน Flash และรันบนบอร์ดได้อิสระ
+> - **Live Mode (Real-time):** โค้ดที่ใช้ `sensor.*`, `keyboard.*` หรือ `while(true)` จะทำงานแบบ Real-time ผ่านปุ่ม **▶️ Simulate** (จำลองด้วยสไลเดอร์เซนเซอร์/คีย์บอร์ด) หรือ **🚀 Run Live** (สั่งงานบอร์ดและอ่านเซนเซอร์จริงผ่าน WebSocket)
+
+### 1. คำสั่งเคลื่อนที่และหน่วงเวลา
+| คำสั่ง | ตัวอย่าง | คำอธิบาย |
+| :--- | :--- | :--- |
+| `movement.forward(ค่า)` | `movement.forward(2m);` `movement.forward(50cm);` `movement.forward(1.5s);` | เดินหน้าตามระยะทางหรือเวลา (เลขเปล่า = `ms`) |
+| `movement.backward(ค่า)` | `movement.backward(500ms);` | ถอยหลังตามระยะทางหรือเวลา (เลขเปล่า = `ms`) |
+| `movement.left(ค่า)` | `movement.left(90);` `movement.left(90deg);` `movement.left(500ms);` | หมุนซ้ายตามองศาหรือเวลา (เลขเปล่า = `deg`) |
+| `movement.right(ค่า)` | `movement.right(90);` `movement.right(1s);` | หมุนขวาตามองศาหรือเวลา (เลขเปล่า = `deg`) |
+| `movement.stop()` | `movement.stop();` | หยุดมอเตอร์ |
+| `wait(เวลา)` | `wait(1s);` `wait(500ms);` `wait(2);` | หยุดรอชั่วคราว (เปลี่ยนจาก `movement.wait()` เดิม; เลขเปล่า = `s`) |
+
+**หน่วยที่รองรับ:** `m` (เมตร), `cm` (เซนติเมตร), `s` (วินาที), `ms` (มิลลิวินาที), `deg` (องศา) — ค่า `m`, `cm`, `deg` คำนวณจากตาราง **Calibration** (`/config.json`)
+
+---
+
+### 2. ตัวแปรและการคำนวณ (Variables & Operators)
+ประกาศตัวแปรได้ด้วย `let`, `var`, `const` และใช้งานร่วมกับเครื่องหมาย `+`, `-`, `*`, `/`, `%`, `+=`, `-=`, `++`, `--`
+
+```js
+let dist = 50cm;
+const turnAngle = 90;
+let count = 0;
+
+count = count + 1;
+count++;
+movement.forward(dist * 2);
+movement.right(turnAngle);
+```
+
+---
+
+### 3. เงื่อนไข (If / Else If / Else)
+รองรับตัวดำเนินการเปรียบเทียบ `==`, `!=`, `<`, `<=`, `>`, `>=` และตรรกะ `&&`, `||`, `!`
+
+```js
+let d = sensor.distance();
+
+if (d < 20) {
+  movement.backward(500ms);
+  movement.right(90);
+} else if (d < 50) {
+  movement.forward(30cm);
+} else {
+  movement.forward(1m);
+}
+```
+
+---
+
+### 4. การวนซ้ำ (Loops: `repeat`, `for`, `while`)
+รองรับคำสั่ง `break;` (ออกจากลูป) และ `continue;` (ข้ามรอบ)
+
+```js
+// 1) repeat: วนซ้ำตามจำนวนรอบที่กำหนด
+repeat (4) {
+  movement.forward(1m);
+  movement.right(90);
+  wait(500ms);
+}
+
+// 2) for: วนซ้ำพร้อมตัวนับ
+for (let i = 1; i <= 3; i++) {
+  log("รอบที่", i);
+  movement.forward(i * 20cm);
+  wait(300ms);
+}
+
+// 3) while: วนซ้ำตามเงื่อนไข
+let step = 0;
+while (step < 2) {
+  movement.left(45);
+  step++;
+}
+```
+
+---
+
+### 5. การรับข้อมูลจากเซนเซอร์อุปกรณ์ (`sensor.*`)
+| คำสั่ง | ค่าที่คืนกลับ | คำอธิบาย |
+| :--- | :--- | :--- |
+| `sensor.distance()` | ตัวเลข (`cm`) | อ่านระยะทางจาก Ultrasonic (`D7`/`D8`) |
+| `sensor.analog()` | `0` – `1023` | อ่านค่าแรงดันอนาล็อกจากขา `A0` |
+| `sensor.digital("D0")` | `0` หรือ `1` | อ่านค่าดิจิทัลจากขา `D0` |
+| `sensor.read("ชื่อ")` | ตัวเลข | รองรับ `"distance"`, `"A0"`, `"D0"` |
+
+---
+
+### 6. การรับค่าจากคีย์บอร์ด (`keyboard.*`)
+| คำสั่ง | ค่าที่คืนกลับ | คำอธิบาย |
+| :--- | :--- | :--- |
+| `keyboard.isPressed("W")` | `true` / `false` | ตรวจสอบว่ากำลังกดปุ่มที่ระบุอยู่หรือไม่ (รองรับ `"W"`, `"A"`, `"S"`, `"D"`, `"Space"`, `"ArrowUp"` ฯลฯ) |
+| `keyboard.last()` | ข้อความชื่อปุ่ม | คืนชื่อปุ่มล่าสุดที่ถูกกด |
+| `keyboard.wait()` | ข้อความชื่อปุ่ม | หยุดรอจนกว่าจะมีการกดปุ่มใดๆ บนแป้นพิมพ์ |
+| `keyboard.wait("Space")` | `"Space"` | หยุดรอจนกว่าจะกดปุ่มที่กำหนด |
+
+---
+
+### 7. แสดงผลใน Log (`log` / `print`)
+```js
+log("ระยะทาง:", sensor.distance(), "cm");
+print("พร้อมทำงาน");
+```
+
+---
+
+## 💡 ตัวอย่างโปรแกรมครบชุด
+
+### ตัวอย่างที่ 1: เดินเป็นรูปสี่เหลี่ยม (Upload ลง Flash ได้)
+```js
+let side = 1m;
+
+repeat (4) {
+  movement.forward(side);
+  wait(300ms);
+  movement.right(90);
+  wait(300ms);
+}
+movement.stop();
+```
+
+### ตัวอย่างที่ 2: หุ่นยนต์หลบสิ่งกีดขวางอัตโนมัติ + กด `Space` เพื่อหยุด (Run Live / Simulate)
+```js
+const safeDistance = 25;
+log("เริ่มระบบหลบสิ่งกีดขวาง กด Space เพื่อหยุด");
+
+while (!keyboard.isPressed("Space")) {
+  let d = sensor.distance();
+
+  if (d < safeDistance) {
+    log("เจอสิ่งกีดขวางที่", d, "cm");
+    movement.backward(400ms);
+    movement.right(90);
+  } else {
+    movement.forward(250ms);
+  }
+
+  wait(100ms);
+}
+
+movement.stop();
+log("หยุดการทำงานเรียบร้อย");
+```
+
+### ตัวอย่างที่ 3: รอคำสั่งจากแป้นพิมพ์ด้วย `keyboard.wait()`
+```js
+log("กด Space เพื่อเริ่มเดินหน้า");
+keyboard.wait("Space");
+
+movement.forward(1m);
+wait(500ms);
+movement.stop();
+```

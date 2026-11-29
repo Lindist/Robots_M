@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseRobotCode } from './scriptParser.js';
+import { executeAstLive } from './scriptRuntime.js';
 
-test('parses valid movement script with mixed units', () => {
+const CAL = { meter: 1500, cm: 15, turn: 600 };
+
+test('parses valid movement script with wait() and mixed units', () => {
   const code = `
     // comment line
     movement.forward(2m);
     movement.right(90);
-    movement.wait(1s);
+    wait(1s);
     movement.forward(50cm);
     movement.left(45deg);
     movement.backward(1.5s);
     movement.stop();
   `;
-  const result = parseRobotCode(code, { meter: 1500, cm: 15, turn: 600 });
+  const result = parseRobotCode(code, CAL);
   assert.equal(result.error, undefined);
+  assert.equal(result.isLive, false);
   assert.deepEqual(result.steps, [
     { a: 'FORWARD', ms: 3000 },
     { a: 'RIGHT', ms: 600 },
@@ -27,12 +31,85 @@ test('parses valid movement script with mixed units', () => {
   assert.equal(result.totalMs, 7250);
 });
 
-test('returns descriptive error on invalid syntax', () => {
-  const result = parseRobotCode('movement.fly(10m);');
-  assert.match(result.error, /บรรทัดที่ 1/);
+test('guides user to use wait() instead of movement.wait()', () => {
+  const result = parseRobotCode('movement.wait(1s);', CAL);
+  assert.match(result.error, /wait\(\.\.\.\)/);
 });
 
-test('returns error when script has no commands', () => {
-  const result = parseRobotCode('// only comments\n\n');
-  assert.equal(result.error, 'ไม่มีคำสั่งในโค้ด');
+test('compiles variables, arithmetic, if/else, repeat, and for loops into Flash steps', () => {
+  const code = `
+    let dist = 100cm;
+    let turnRight = true;
+    repeat (2) {
+      movement.forward(dist);
+      if (turnRight) {
+        movement.right(90);
+      } else {
+        movement.left(90);
+      }
+      turnRight = false;
+    }
+    for (let i = 0; i < 2; i++) {
+      wait(200ms);
+    }
+  `;
+  const result = parseRobotCode(code, CAL);
+  assert.equal(result.error, undefined);
+  assert.equal(result.isLive, false);
+  assert.deepEqual(result.steps, [
+    { a: 'FORWARD', ms: 1500 },
+    { a: 'RIGHT', ms: 600 },
+    { a: 'FORWARD', ms: 1500 },
+    { a: 'LEFT', ms: 600 },
+    { a: 'STOP', ms: 200 },
+    { a: 'STOP', ms: 200 },
+  ]);
+});
+
+test('marks sensor and keyboard programs as live and executes AST runtime', async () => {
+  const code = `
+    let limit = 30;
+    let d = sensor.distance();
+    if (d < limit) {
+      log("obstacle", d);
+      movement.backward(10ms);
+    } else {
+      movement.forward(10ms);
+    }
+    if (keyboard.isPressed("W")) {
+      movement.left(10ms);
+    }
+  `;
+  const compiled = parseRobotCode(code, CAL);
+  assert.equal(compiled.error, undefined);
+  assert.equal(compiled.isLive, true);
+
+  const actions = [];
+  const logs = [];
+  const controller = new AbortController();
+
+  const execRes = await executeAstLive(compiled.ast, {
+    calibration: CAL,
+    signal: controller.signal,
+    onAction: async (act) => {
+      actions.push(act);
+    },
+    readSensor: async (method) => (method === 'distance' ? 15 : 0),
+    keyboard: {
+      isPressed: (k) => k.toUpperCase() === 'W',
+      getLast: () => 'W',
+      waitForKey: async () => 'W',
+    },
+    onLog: (msg) => logs.push(msg),
+  });
+
+  assert.equal(execRes.error, undefined);
+  assert.deepEqual(actions, ['BACKWARD', 'LEFT', 'STOP']);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /obstacle 15/);
+});
+
+test('returns descriptive error on invalid syntax or empty program', () => {
+  assert.match(parseRobotCode('movement.fly(10m);').error, /บรรทัดที่ 1/);
+  assert.equal(parseRobotCode('// only comments\n\n').error, 'ไม่มีคำสั่งในโค้ด');
 });

@@ -10,11 +10,13 @@ export function useRobotConnection({
   onScriptDone,
   onScriptDeleted,
   onConfigLoaded,
+  onSensorsUpdate,
   onDisconnectReset,
 }) {
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const socketRef = useRef(null);
+  const sensorWaitersRef = useRef([]);
 
   const callbacksRef = useRef({
     addLog,
@@ -23,6 +25,7 @@ export function useRobotConnection({
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
+    onSensorsUpdate,
     onDisconnectReset,
   });
   callbacksRef.current = {
@@ -32,6 +35,7 @@ export function useRobotConnection({
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
+    onSensorsUpdate,
     onDisconnectReset,
   };
 
@@ -74,9 +78,24 @@ export function useRobotConnection({
       };
 
       ws.onmessage = (event) => {
-        callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
         try {
           const data = JSON.parse(event.data);
+          if (data.status === 'SENSORS') {
+            const sensors = {
+              distance: Number(data.distance ?? 999),
+              d0: Number(data.d0 ?? 0),
+              a0: Number(data.a0 ?? 0),
+            };
+            callbacksRef.current.onSensorsUpdate?.(sensors);
+            while (sensorWaitersRef.current.length > 0) {
+              const resolve = sensorWaitersRef.current.shift();
+              resolve(sensors);
+            }
+            return;
+          }
+
+          callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
+
           if (data.status === 'SCRIPT_UPLOADED') {
             callbacksRef.current.addLog(
               `✅ Upload สำเร็จ (${data.totalSteps} ขั้นตอน) ถูกบันทึกลง Flash ถาวรแล้ว!`,
@@ -119,7 +138,7 @@ export function useRobotConnection({
             callbacksRef.current.onRobotState({ action: data.action, pins: data.pins });
           }
         } catch {
-          // Ignore non-JSON messages
+          callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
         }
       };
     } catch (err) {
@@ -136,15 +155,36 @@ export function useRobotConnection({
     }
   }, [isConnected, connect, disconnect]);
 
-  const sendJson = useCallback((payload) => {
+  const sendJson = useCallback((payload, { silent = false } = {}) => {
     const ws = socketRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       const serialized = JSON.stringify(payload);
       ws.send(serialized);
-      callbacksRef.current.addLog(`TX: ${serialized}`, 'tx');
+      if (!silent) {
+        callbacksRef.current.addLog(`TX: ${serialized}`, 'tx');
+      }
       return true;
     }
     return false;
+  }, []);
+
+  const requestSensors = useCallback((fallbackSensors) => {
+    const ws = socketRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return Promise.resolve(fallbackSensors);
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        sensorWaitersRef.current = sensorWaitersRef.current.filter((fn) => fn !== done);
+        resolve(fallbackSensors);
+      }, 400);
+      const done = (sensors) => {
+        clearTimeout(timer);
+        resolve(sensors);
+      };
+      sensorWaitersRef.current.push(done);
+      ws.send(JSON.stringify({ cmd: 'GET_SENSORS' }));
+    });
   }, []);
 
   useEffect(() => disconnect, [disconnect]);
@@ -154,5 +194,6 @@ export function useRobotConnection({
     isConnecting,
     toggleConnection,
     sendJson,
+    requestSensors,
   };
 }

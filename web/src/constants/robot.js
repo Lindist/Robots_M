@@ -38,11 +38,19 @@ export const KEY_ACTION_MAP = {
   Space: 'STOP',
 };
 
+export const DEFAULT_SENSORS = {
+  distance: 100,
+  d0: 0,
+  a0: 512,
+};
+
 export const DEFAULT_SCRIPT = `// เขียนชุดคำสั่งหุ่นยนต์ที่นี่
+let speedDist = 50cm;
+
 movement.forward(2m);
 movement.right(90);
-movement.wait(1s);
-movement.forward(50cm);
+wait(1s);
+movement.forward(speedDist);
 movement.left(90);
 movement.backward(1.5s);
 movement.stop();`;

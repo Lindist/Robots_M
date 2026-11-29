@@ -38,6 +38,12 @@ IPAddress subnet(255, 255, 255, 0);
 #define M2_FWD  D5
 #define M2_REV  D6
 
+// --- ขาเซนเซอร์ (Sensor Pins) ---
+#define SENSOR_TRIG D7
+#define SENSOR_ECHO D8
+#define SENSOR_DIG  D0
+#define SENSOR_ANA  A0
+
 ESP8266WebServer server(80);
 WebSocketsServer webSocket = WebSocketsServer(81);
 
@@ -245,6 +251,18 @@ void startScript() {
   Serial.printf("[SCRIPT] เริ่มรันโปรแกรม (%d ขั้นตอน)\n", scriptLength);
 }
 
+// --- Sensors ---
+long readDistanceCm() {
+  digitalWrite(SENSOR_TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(SENSOR_TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(SENSOR_TRIG, LOW);
+  unsigned long duration = pulseIn(SENSOR_ECHO, HIGH, 15000);
+  if (duration == 0) return 999;
+  return (long)(duration * 0.034 / 2.0);
+}
+
 // --- WebSocket Event ---
 void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length) {
   switch (type) {
@@ -311,7 +329,19 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length
         return;
       }
 
-      // 5. หยุดฉุกเฉิน
+      // 5. อ่านค่าเซนเซอร์จากอุปกรณ์
+      if (msg.indexOf("GET_SENSORS") >= 0) {
+        long dist = readDistanceCm();
+        int d0Val = digitalRead(SENSOR_DIG);
+        int a0Val = analogRead(SENSOR_ANA);
+        String res = "{\"status\":\"SENSORS\",\"distance\":" + String(dist) +
+                     ",\"d0\":" + String(d0Val) +
+                     ",\"a0\":" + String(a0Val) + "}";
+        webSocket.sendTXT(num, res);
+        return;
+      }
+
+      // 6. หยุดฉุกเฉิน
       if (msg.indexOf("STOP") >= 0 || msg == "S") {
         isRunningScript = false;
         setRobotMovement("STOP");
@@ -356,6 +386,10 @@ void setup() {
   pinMode(M1_REV, OUTPUT);
   pinMode(M2_FWD, OUTPUT);
   pinMode(M2_REV, OUTPUT);
+  pinMode(SENSOR_TRIG, OUTPUT);
+  digitalWrite(SENSOR_TRIG, LOW);
+  pinMode(SENSOR_ECHO, INPUT);
+  pinMode(SENSOR_DIG, INPUT);
   setRobotMovement("STOP");
 
   // เริ่มต้น LittleFS

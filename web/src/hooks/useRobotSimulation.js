@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { executeAstLive } from '../utils/scriptRuntime';
 
 /**
- * Run timed step-by-step local SVG simulations without touching hardware.
+ * Run either timed static step simulations or async AST programs (with variables/sensors/keyboard).
  */
-export function useRobotSimulation({ onStepAction, onProgress }) {
+export function useRobotSimulation({ onStepAction, onProgress, onLog }) {
   const [simRunning, setSimRunning] = useState(false);
+  const [liveSnapshot, setLiveSnapshot] = useState({ variables: {}, statusText: '' });
   const timerRef = useRef(null);
+  const abortRef = useRef(null);
   const simRunningRef = useRef(false);
 
   const stopSimulation = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
+    }
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
     }
     simRunningRef.current = false;
     setSimRunning(false);
@@ -23,6 +30,7 @@ export function useRobotSimulation({ onStepAction, onProgress }) {
 
     simRunningRef.current = true;
     setSimRunning(true);
+    setLiveSnapshot({ variables: {}, statusText: '' });
 
     let idx = 0;
     const runNext = () => {
@@ -54,7 +62,52 @@ export function useRobotSimulation({ onStepAction, onProgress }) {
     runNext();
   }, [onProgress, onStepAction, stopSimulation]);
 
+  const startAstProgram = useCallback(async (ast, { calibration, onAction, readSensor, keyboard }) => {
+    stopSimulation();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    simRunningRef.current = true;
+    setSimRunning(true);
+    setLiveSnapshot({ variables: {}, statusText: 'กำลังเริ่มโปรแกรม...' });
+    onProgress({ visible: true, text: 'กำลังรันโปรแกรม (Live AST)...', percent: 50 });
+
+    const res = await executeAstLive(ast, {
+      calibration,
+      signal: controller.signal,
+      onAction,
+      readSensor,
+      keyboard,
+      onLog,
+      onSnapshot: (snap) => {
+        setLiveSnapshot(snap);
+        if (snap.statusText) {
+          onProgress({ visible: true, text: snap.statusText, percent: 100 });
+        }
+      },
+    });
+
+    if (abortRef.current === controller) {
+      abortRef.current = null;
+      simRunningRef.current = false;
+      setSimRunning(false);
+      if (res.error) {
+        onLog?.(`❌ Runtime Error: ${res.error}`, 'err');
+        onProgress({ visible: true, text: `❌ ${res.error}`, percent: 100 });
+      } else if (!res.aborted) {
+        onLog?.('🎉 โปรแกรมทำงานเสร็จสมบูรณ์', 'rx');
+        onProgress({ visible: true, text: 'เสร็จสิ้นการทำงาน', percent: 100 });
+      }
+    }
+  }, [onLog, onProgress, stopSimulation]);
+
   useEffect(() => stopSimulation, [stopSimulation]);
 
-  return { simRunning, simRunningRef, startSimulation, stopSimulation };
+  return {
+    simRunning,
+    simRunningRef,
+    liveSnapshot,
+    startSimulation,
+    startAstProgram,
+    stopSimulation,
+  };
 }
