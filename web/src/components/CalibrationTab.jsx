@@ -4,6 +4,7 @@ export default function CalibrationTab({
   calibration,
   onChangeCalibration,
   onSyncCmFromMeter,
+  onSaveConfigToBoard,
   onTestCalibration,
   onEmergencyStop,
 }) {
@@ -109,9 +110,12 @@ export default function CalibrationTab({
           </button>
         </div>
 
-        <div className="cal-sync-row">
+        <div className="cal-sync-row" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-secondary" onClick={onSyncCmFromMeter}>
             🔄 คำนวณ cm อัตโนมัติจากค่า 1 เมตร
+          </button>
+          <button type="button" className="btn btn-primary" onClick={onSaveConfigToBoard}>
+            💾 บันทึกค่าลงบอร์ด (config.json)
           </button>
         </div>
       </div>

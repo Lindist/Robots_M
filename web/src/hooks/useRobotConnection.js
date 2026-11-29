@@ -9,6 +9,7 @@ export function useRobotConnection({
   onScriptStep,
   onScriptDone,
   onScriptDeleted,
+  onConfigLoaded,
   onDisconnectReset,
 }) {
   const [isConnected, setIsConnected] = useState(false);
@@ -21,6 +22,7 @@ export function useRobotConnection({
     onScriptStep,
     onScriptDone,
     onScriptDeleted,
+    onConfigLoaded,
     onDisconnectReset,
   });
   callbacksRef.current = {
@@ -29,6 +31,7 @@ export function useRobotConnection({
     onScriptStep,
     onScriptDone,
     onScriptDeleted,
+    onConfigLoaded,
     onDisconnectReset,
   };
 
@@ -87,15 +90,29 @@ export function useRobotConnection({
           } else if (data.status === 'SCRIPT_DELETED') {
             callbacksRef.current.onScriptDeleted?.();
             callbacksRef.current.addLog('🗑️ ลบไฟล์ script.json ออกจาก Flash ของบอร์ดแล้ว', 'rx');
+          } else if (data.status === 'CONFIG_SAVED') {
+            if (data.config) {
+              callbacksRef.current.onConfigLoaded?.(data.config);
+            }
+            callbacksRef.current.addLog('💾 บันทึก config.json ลง Flash ของบอร์ดแล้ว!', 'rx');
           } else if (data.status === 'ERROR') {
             const msg = data.msg || 'เกิดข้อผิดพลาด';
             callbacksRef.current.addLog(`❌ ${msg}`, 'err');
             window.alert(msg);
-          } else if (data.scriptLoaded !== undefined && data.scriptLoaded > 0) {
-            callbacksRef.current.addLog(
-              `📦 บอร์ดมีโปรแกรมเดิมอยู่ ${data.scriptLoaded} ขั้นตอน (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
-              'rx'
-            );
+          } else {
+            if (data.scriptLoaded !== undefined && data.scriptLoaded > 0) {
+              callbacksRef.current.addLog(
+                `📦 บอร์ดมีโปรแกรมเดิมอยู่ ${data.scriptLoaded} ขั้นตอน (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
+                'rx'
+              );
+            }
+            if (data.config) {
+              callbacksRef.current.onConfigLoaded?.(data.config);
+              callbacksRef.current.addLog(
+                `⚙️ โหลด config.json จากบอร์ด (1m: ${data.config.meter}ms, 1cm: ${data.config.cm}ms, 90°: ${data.config.turn}ms)`,
+                'rx'
+              );
+            }
           }
 
           if (data.action || data.pins) {

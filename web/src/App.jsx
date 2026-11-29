@@ -74,6 +74,16 @@ export default function App() {
     setProgress({ visible: false, text: '', percent: 0 });
   }, []);
 
+  const handleConfigLoaded = useCallback((boardConfig) => {
+    const normalized = {
+      meter: Number(boardConfig.meter) || 1500,
+      cm: Number(boardConfig.cm) || 15,
+      turn: Number(boardConfig.turn) || 600,
+    };
+    setCalibration(normalized);
+    saveCalibration(normalized);
+  }, []);
+
   const handleDisconnectReset = useCallback(() => {
     setBadgeOverride(null);
     applyActionLocally('STOP');
@@ -85,6 +95,7 @@ export default function App() {
     onScriptStep: handleScriptStep,
     onScriptDone: handleScriptDone,
     onScriptDeleted: handleScriptDeleted,
+    onConfigLoaded: handleConfigLoaded,
     onDisconnectReset: handleDisconnectReset,
   });
 
@@ -107,6 +118,19 @@ export default function App() {
       return updated;
     });
   }, [addLog]);
+
+  const handleSaveConfigToBoard = useCallback(() => {
+    if (!isConnected) {
+      window.alert('กรุณาเชื่อมต่อบอร์ดก่อนบันทึก config.json');
+      return;
+    }
+    sendJson({
+      cmd: 'SAVE_CONFIG',
+      meter: Number(calibration.meter) || 1500,
+      cm: Number(calibration.cm) || 15,
+      turn: Number(calibration.turn) || 600,
+    });
+  }, [calibration, isConnected, sendJson]);
 
   const handleSimulate = useCallback(() => {
     if (compileResult.error) return;
@@ -258,6 +282,7 @@ export default function App() {
               calibration={calibration}
               onChangeCalibration={handleCalibrationChange}
               onSyncCmFromMeter={handleSyncCmFromMeter}
+              onSaveConfigToBoard={handleSaveConfigToBoard}
               onTestCalibration={handleTestCalibration}
               onEmergencyStop={handleEmergencyStop}
             />

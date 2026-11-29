@@ -58,8 +58,13 @@ bool isRunningScript = false;
 int currentStepIndex = 0;
 unsigned long stepStartTime = 0;
 
-// ไฟล์เก็บสคริปต์ถาวรบน Flash
+// ไฟล์เก็บสคริปต์และการตั้งค่าถาวรบน Flash
 const char* SCRIPT_FILE = "/script.json";
+const char* CONFIG_FILE = "/config.json";
+
+int calMeter = 1500;
+int calCm = 15;
+int calTurn = 600;
 
 // --- Motor Control ---
 void setPins(int d1, int d2, int d5, int d6) {
@@ -86,6 +91,12 @@ String getPinsJson() {
          ",\"d2\":" + String(state_d2) +
          ",\"d5\":" + String(state_d5) +
          ",\"d6\":" + String(state_d6) + "}";
+}
+
+String getConfigJson() {
+  return "\"config\":{\"meter\":" + String(calMeter) +
+         ",\"cm\":" + String(calCm) +
+         ",\"turn\":" + String(calTurn) + "}";
 }
 
 void broadcastStatus() {
@@ -147,6 +158,50 @@ bool deleteScriptFromFlash() {
   return removed;
 }
 
+// --- LittleFS: บันทึก/โหลด config.json ---
+int extractIntField(const String& json, const String& key, int fallback) {
+  String pattern = "\"" + key + "\":";
+  int pos = json.indexOf(pattern);
+  if (pos < 0) return fallback;
+  int start = pos + pattern.length();
+  int end = json.indexOf(",", start);
+  int braceEnd = json.indexOf("}", start);
+  if (end < 0 || (braceEnd >= 0 && braceEnd < end)) end = braceEnd;
+  if (end < 0) return fallback;
+  int val = json.substring(start, end).toInt();
+  return val > 0 ? val : fallback;
+}
+
+void parseConfigFromJson(const String& json) {
+  calMeter = extractIntField(json, "meter", calMeter);
+  calCm = extractIntField(json, "cm", calCm);
+  calTurn = extractIntField(json, "turn", calTurn);
+}
+
+void saveConfigToFlash(const String& rawJson) {
+  File f = LittleFS.open(CONFIG_FILE, "w");
+  if (f) {
+    f.print(rawJson);
+    f.close();
+    Serial.println("[FLASH] บันทึก config.json ลง Flash สำเร็จ");
+  } else {
+    Serial.println("[FLASH] เกิดข้อผิดพลาดในการเขียน config.json!");
+  }
+}
+
+String loadConfigFromFlash() {
+  if (!LittleFS.exists(CONFIG_FILE)) {
+    Serial.println("[FLASH] ไม่พบไฟล์ config.json (ใช้ค่าเริ่มต้น)");
+    return "";
+  }
+  File f = LittleFS.open(CONFIG_FILE, "r");
+  if (!f) return "";
+  String content = f.readString();
+  f.close();
+  Serial.printf("[FLASH] โหลด config.json จาก Flash สำเร็จ (%d bytes)\n", content.length());
+  return content;
+}
+
 // --- JSON Parser สำหรับ Script Steps ---
 int parseScriptFromJson(String json) {
   scriptLength = 0;
@@ -200,10 +255,11 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length
     case WStype_CONNECTED: {
       IPAddress ip = webSocket.remoteIP(num);
       Serial.printf("[WS] Client #%u Connected: %d.%d.%d.%d\n", num, ip[0], ip[1], ip[2], ip[3]);
-      // ส่งสถานะและจำนวน step ที่โหลดจาก Flash อยู่
+      // ส่งสถานะ, จำนวน step และ config ที่โหลดจาก Flash อยู่
       String welcome = "{\"status\":\"OK\",\"action\":\"" + currentAction +
                         "\",\"scriptLoaded\":" + String(scriptLength) +
-                        "," + getPinsJson() + "}";
+                        "," + getPinsJson() +
+                        "," + getConfigJson() + "}";
       webSocket.sendTXT(num, welcome);
       break;
     }
@@ -243,7 +299,19 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t * payload, size_t length
         return;
       }
 
-      // 4. หยุดฉุกเฉิน
+      // 4. บันทึกการตั้งค่า config.json ลง Flash
+      if (msg.indexOf("SAVE_CONFIG") >= 0) {
+        parseConfigFromJson(msg);
+        String cleanConfig = "{\"meter\":" + String(calMeter) +
+                             ",\"cm\":" + String(calCm) +
+                             ",\"turn\":" + String(calTurn) + "}";
+        saveConfigToFlash(cleanConfig);
+        String res = "{\"status\":\"CONFIG_SAVED\"," + getConfigJson() + "}";
+        webSocket.broadcastTXT(res);
+        return;
+      }
+
+      // 5. หยุดฉุกเฉิน
       if (msg.indexOf("STOP") >= 0 || msg == "S") {
         isRunningScript = false;
         setRobotMovement("STOP");
@@ -299,6 +367,12 @@ void setup() {
     if (saved.length() > 0) {
       int count = parseScriptFromJson(saved);
       Serial.printf("[FLASH] โหลดโปรแกรมเดิม %d ขั้นตอน (พร้อมกด Run ได้ทันที)\n", count);
+    }
+    // โหลด config.json จาก Flash (ถ้ามี)
+    String savedConfig = loadConfigFromFlash();
+    if (savedConfig.length() > 0) {
+      parseConfigFromJson(savedConfig);
+      Serial.printf("[FLASH] โหลด config.json: meter=%d, cm=%d, turn=%d\n", calMeter, calCm, calTurn);
     }
   } else {
     Serial.println("[FLASH] LittleFS เริ่มต้นล้มเหลว! กำลังฟอร์แมต...");
