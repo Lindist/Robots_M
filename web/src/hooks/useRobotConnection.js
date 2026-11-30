@@ -8,6 +8,7 @@ const PROTOCOL_KEYS = new Set([
   'scriptLoaded',
   'totalSteps',
   'step',
+  'pc',
   'total',
   'ms',
   'msg',
@@ -29,6 +30,7 @@ export function useRobotConnection({
   addLog,
   onRobotState,
   onScriptStep,
+  onVmAction,
   onScriptDone,
   onScriptDeleted,
   onConfigLoaded,
@@ -44,6 +46,7 @@ export function useRobotConnection({
     addLog,
     onRobotState,
     onScriptStep,
+    onVmAction,
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
@@ -53,6 +56,7 @@ export function useRobotConnection({
     addLog,
     onRobotState,
     onScriptStep,
+    onVmAction,
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
@@ -98,9 +102,16 @@ export function useRobotConnection({
       };
 
       ws.onmessage = (event) => {
-        callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
+        const rawText = String(event.data ?? '');
         try {
-          const data = JSON.parse(event.data);
+          const data = JSON.parse(rawText);
+
+          if (data.status === 'VM_LOG') {
+            callbacksRef.current.addLog(`💬 [บอร์ด] ${data.msg ?? ''}`, 'info');
+            return;
+          }
+
+          callbacksRef.current.addLog(`RX: ${rawText}`, 'rx');
 
           // Store any {"key":"value"} pairs sent from the board
           if (data && typeof data === 'object' && !Array.isArray(data)) {
@@ -118,14 +129,16 @@ export function useRobotConnection({
 
           if (data.status === 'SCRIPT_UPLOADED') {
             callbacksRef.current.addLog(
-              `✅ Upload สำเร็จ (${data.totalSteps} ขั้นตอน) ถูกบันทึกลง Flash ถาวรแล้ว!`,
+              `✅ Upload สำเร็จ (${data.totalSteps} คำสั่ง Bytecode) ถูกบันทึกลง Flash ถาวรแล้ว!`,
               'rx'
             );
           } else if (data.status === 'SCRIPT_STEP') {
-            callbacksRef.current.onScriptStep(data);
+            callbacksRef.current.onScriptStep?.(data);
+          } else if (data.status === 'VM_ACTION') {
+            callbacksRef.current.onVmAction?.(data);
           } else if (data.status === 'SCRIPT_DONE') {
-            callbacksRef.current.onScriptDone();
-            callbacksRef.current.addLog('🎉 รันครบทุกขั้นตอนแล้ว!', 'rx');
+            callbacksRef.current.onScriptDone?.();
+            callbacksRef.current.addLog('🎉 รันโปรแกรมบนบอร์ดเสร็จสมบูรณ์!', 'rx');
           } else if (data.status === 'SCRIPT_DELETED') {
             callbacksRef.current.onScriptDeleted?.();
             callbacksRef.current.addLog('🗑️ ลบไฟล์ script.json ออกจาก Flash ของบอร์ดแล้ว', 'rx');
@@ -141,7 +154,7 @@ export function useRobotConnection({
           } else if (data.status === 'OK') {
             if (data.scriptLoaded !== undefined && data.scriptLoaded > 0) {
               callbacksRef.current.addLog(
-                `📦 บอร์ดมีโปรแกรมเดิมอยู่ ${data.scriptLoaded} ขั้นตอน (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
+                `📦 บอร์ดมีโปรแกรม Bytecode เดิมอยู่ ${data.scriptLoaded} คำสั่ง (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
                 'rx'
               );
             }
@@ -158,7 +171,7 @@ export function useRobotConnection({
             callbacksRef.current.onRobotState({ action: data.action, pins: data.pins });
           }
         } catch {
-          // Non-JSON text message already logged above
+          callbacksRef.current.addLog(`RX: ${rawText}`, 'rx');
         }
       };
     } catch (err) {
@@ -180,7 +193,9 @@ export function useRobotConnection({
     if (ws && ws.readyState === WebSocket.OPEN) {
       const serialized = JSON.stringify(payload);
       ws.send(serialized);
-      callbacksRef.current.addLog(`TX: ${serialized}`, 'tx');
+      if (payload?.cmd !== 'KEY_DOWN' && payload?.cmd !== 'KEY_UP') {
+        callbacksRef.current.addLog(`TX: ${serialized}`, 'tx');
+      }
       return true;
     }
     return false;

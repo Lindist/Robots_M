@@ -1,11 +1,12 @@
 import { DEFAULT_CALIBRATION } from '../constants/robot.js';
 import { parseTokensToAst } from './scriptAstParser.js';
+import { compileAstToBytecode } from './scriptBytecodeCompiler.js';
 import { compileAstToSteps } from './scriptRuntime.js';
 import { tokenizeRobotScript } from './scriptTokenizer.js';
 
 /**
- * Tokenize, parse to AST, and compile deterministic scripts into Flash steps
- * or mark dynamic scripts (sensor/keyboard/unbounded loops) for live execution.
+ * Tokenize, parse to AST, and compile ALL syntax into ESP8266 Rule Engine bytecode
+ * while also producing static simulation steps when deterministic.
  */
 export function parseRobotCode(code, calibration = DEFAULT_CALIBRATION) {
   const tokenResult = tokenizeRobotScript(code);
@@ -22,13 +23,21 @@ export function parseRobotCode(code, calibration = DEFAULT_CALIBRATION) {
     return { error: 'ไม่มีคำสั่งในโค้ด' };
   }
 
+  const bytecodeResult = compileAstToBytecode(ast);
+  if (bytecodeResult.error) {
+    return { error: bytecodeResult.error };
+  }
+
   if (ast.usesSensorOrKeyboard) {
     return {
       ast,
+      bytecode: bytecodeResult.bytecode,
+      usesKeyboard: bytecodeResult.usesKeyboard,
+      usesSensor: bytecodeResult.usesSensor,
       steps: [],
       totalMs: 0,
       isLive: true,
-      liveReason: 'ใช้คำสั่ง sensor / keyboard (รันแบบ Real-time)',
+      liveReason: 'ใช้คำสั่ง sensor / keyboard',
     };
   }
 
@@ -39,6 +48,9 @@ export function parseRobotCode(code, calibration = DEFAULT_CALIBRATION) {
 
   return {
     ast,
+    bytecode: bytecodeResult.bytecode,
+    usesKeyboard: bytecodeResult.usesKeyboard,
+    usesSensor: bytecodeResult.usesSensor,
     steps: compiled.steps,
     totalMs: compiled.totalMs,
     isLive: compiled.isLive,

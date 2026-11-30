@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import CalibrationTab from './components/CalibrationTab';
 import CodeIdeTab from './components/CodeIdeTab';
 import ConnectionPanel from './components/ConnectionPanel';
@@ -56,8 +56,6 @@ export default function App() {
     onLog: addLog,
   });
 
-  const keyboard = useKeyboardInput(activeTab === 'ide' && simRunning);
-
   const handleRobotState = useCallback(({ action: nextAction, pins: nextPins }) => {
     if (simRunningRef.current) return;
     if (nextAction) setAction(nextAction);
@@ -72,6 +70,18 @@ export default function App() {
       percent,
     });
     setBadgeOverride({ label: `STEP ${data.step + 1}/${data.total}`, variant: 'run' });
+  }, []);
+
+  const handleVmAction = useCallback((data) => {
+    const total = Math.max(1, Number(data.total) || 1);
+    const pc = Number(data.pc) || 0;
+    const percent = Math.min(100, Math.round((pc / total) * 100));
+    setProgress({
+      visible: true,
+      text: `VM [${pc}/${total}]: ${data.action} (${data.ms}ms)`,
+      percent,
+    });
+    setBadgeOverride({ label: `VM ${pc}/${total}`, variant: 'run' });
   }, []);
 
   const handleScriptDone = useCallback(() => {
@@ -110,10 +120,24 @@ export default function App() {
     addLog,
     onRobotState: handleRobotState,
     onScriptStep: handleScriptStep,
+    onVmAction: handleVmAction,
     onScriptDone: handleScriptDone,
     onScriptDeleted: handleScriptDeleted,
     onConfigLoaded: handleConfigLoaded,
     onDisconnectReset: handleDisconnectReset,
+  });
+
+  const sendJsonRef = useRef(sendJson);
+  sendJsonRef.current = sendJson;
+
+  const keyboard = useKeyboardInput(activeTab === 'ide' && simRunning, {
+    forwardRemote: activeTab === 'ide' && isConnected && !simRunning,
+    onRemoteKeyDown: useCallback((key) => {
+      sendJsonRef.current({ cmd: 'KEY_DOWN', key });
+    }, []),
+    onRemoteKeyUp: useCallback((key) => {
+      sendJsonRef.current({ cmd: 'KEY_UP', key });
+    }, []),
   });
 
   const compileResult = useMemo(() => parseRobotCode(code, calibration), [code, calibration]);
@@ -158,7 +182,7 @@ export default function App() {
     }
 
     if (compileResult.isLive) {
-      addLog(`▶️ จำลองโปรแกรม Live AST (${compileResult.liveReason})`, 'tx');
+      addLog(`▶️ จำลองโปรแกรมในเบราว์เซอร์ (${compileResult.liveReason})`, 'tx');
       startAstProgram(compileResult.ast, {
         calibration,
         onAction: async (act) => {
@@ -189,16 +213,12 @@ export default function App() {
 
   const handleUpload = useCallback(() => {
     stopSimulation();
-    if (compileResult.error) return;
-    if (compileResult.isLive) {
-      window.alert('โค้ดนี้ใช้คำสั่ง Sensor / Keyboard แบบ Real-time กรุณากดปุ่ม Run Live ขณะเชื่อมต่อบอร์ด');
-      return;
-    }
+    if (compileResult.error || !compileResult.bytecode) return;
     if (!isConnected) {
       window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Upload');
       return;
     }
-    sendJson({ cmd: 'UPLOAD_SCRIPT', steps: compileResult.steps });
+    sendJson(compileResult.bytecode);
   }, [compileResult, isConnected, sendJson, stopSimulation]);
 
   const handleRunRobot = useCallback(() => {
@@ -207,42 +227,12 @@ export default function App() {
       window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Run');
       return;
     }
-
-    if (compileResult.isLive && !compileResult.error) {
-      if (document.activeElement?.tagName === 'TEXTAREA') {
-        document.activeElement.blur();
-      }
-      addLog('🚀 เริ่มรันโหมด Live บนหุ่นยนต์จริง', 'tx');
-      startAstProgram(compileResult.ast, {
-        calibration,
-        onAction: async (act) => {
-          applyActionLocally(act);
-          sendJson({ cmd: act });
-        },
-        sensor: {
-          get: getSensorValue,
-          put: putSensorValue,
-        },
-        keyboard,
-      });
-      return;
+    if (document.activeElement?.tagName === 'TEXTAREA') {
+      document.activeElement.blur();
     }
-
     sendJson({ cmd: 'RUN_SCRIPT' });
-    addLog('🚀 สั่ง Run Robot (รันโปรแกรมจาก Flash บนบอร์ด)', 'tx');
-  }, [
-    addLog,
-    applyActionLocally,
-    calibration,
-    compileResult,
-    getSensorValue,
-    isConnected,
-    keyboard,
-    putSensorValue,
-    sendJson,
-    startAstProgram,
-    stopSimulation,
-  ]);
+    addLog('🚀 สั่ง Run Robot (รัน Bytecode จาก Flash บนบอร์ด)', 'tx');
+  }, [addLog, isConnected, sendJson, stopSimulation]);
 
   const handleDeleteBoardScript = useCallback(() => {
     stopSimulation();
@@ -301,7 +291,7 @@ export default function App() {
     <>
       <header>
         <h1>🤖 ESP8266 Robot Web IDE</h1>
-        <p>เขียนโปรแกรม + จำลอง + ส่งคำสั่งไปยังหุ่นยนต์จริงผ่าน WebSocket | รองรับตัวแปร ลูป เงื่อนไข เซนเซอร์ คีย์บอร์ด</p>
+        <p>เขียนโปรแกรม + จำลอง + คอมไพล์ Bytecode ลงบอร์ดจริง | รองรับตัวแปร ลูป เงื่อนไข เซนเซอร์ คีย์บอร์ด</p>
       </header>
 
       <div className="container">

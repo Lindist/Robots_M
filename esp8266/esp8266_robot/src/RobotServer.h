@@ -9,7 +9,7 @@
 #include "MotorController.h"
 #include "SensorManager.h"
 #include "FlashStorage.h"
-#include "ScriptEngine.h"
+#include "BytecodeVM.h"
 
 /**
  * Coordinates WiFi SoftAP, HTTP endpoints, and WebSocket command routing.
@@ -19,14 +19,16 @@ public:
   RobotServer(MotorController& motors,
               SensorManager& sensors,
               FlashStorage& storage,
-              ScriptEngine& scriptEngine);
+              BytecodeVM& vm);
 
   void begin();
   void loop();
 
   void broadcastStatus();
-  void broadcastScriptStep(int stepIndex, int totalSteps, const RobotStep& step);
+  void broadcastVmAction(int pc, int totalOps, const String& action, unsigned long ms);
+  void broadcastVmLog(const String& message);
   void broadcastScriptDone();
+  void broadcastError(const String& message);
 
 private:
   void setupWifiAp();
@@ -35,12 +37,14 @@ private:
   void handleHttpCmd();
   void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length);
   void handleTextCommand(uint8_t num, const String& msg);
+  bool extractJsonStringField(const String& json, const String& field, String& outValue) const;
   bool parseJsonStringPair(const String& json, String& outKey, String& outValue) const;
+  String escapeJson(const String& input) const;
 
   MotorController& _motors;
   SensorManager& _sensors;
   FlashStorage& _storage;
-  ScriptEngine& _scriptEngine;
+  BytecodeVM& _vm;
 
   ESP8266WebServer _httpServer;
   WebSocketsServer _webSocket;

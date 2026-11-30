@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { OP } from './scriptBytecodeCompiler.js';
 import { parseRobotCode } from './scriptParser.js';
 import { executeAstLive } from './scriptRuntime.js';
 
@@ -147,4 +148,51 @@ test('returns descriptive error on invalid syntax or empty program', () => {
   assert.match(parseRobotCode('movement.fly(10m);').error, /บรรทัดที่ 1/);
   assert.match(parseRobotCode('sensor.get();').error, /sensor\.get/);
   assert.equal(parseRobotCode('// only comments\n\n').error, 'ไม่มีคำสั่งในโค้ด');
+});
+
+test('compiles sensor.get/put, string units, control flow, and keyboard into ESP8266 bytecode', () => {
+  const code = `
+    let val = sensor.get("data1");
+    movement.forward(val + "m");
+    sensor.put("data1", 80);
+    log("ค่าใหม่:", sensor.get("data1"));
+    movement.backward(val + "m");
+
+    repeat (2) {
+      if (sensor.distance() < 20 && !keyboard.isPressed("Space")) {
+        movement.left(90);
+        continue;
+      }
+      break;
+    }
+
+    for (let i = 0; i < 3; i++) {
+      wait(100ms);
+    }
+  `;
+  const result = parseRobotCode(code, CAL);
+  assert.equal(result.error, undefined);
+  assert.ok(result.bytecode);
+  assert.equal(result.bytecode.cmd, 'UPLOAD_BYTECODE');
+  assert.equal(result.usesSensor, true);
+  assert.equal(result.usesKeyboard, true);
+  assert.ok(result.bytecode.strings.includes('data1'));
+  assert.ok(result.bytecode.strings.includes('m'));
+  assert.ok(result.bytecode.ops.some((instr) => instr[0] === OP.SENSOR_GET));
+  assert.ok(result.bytecode.ops.some((instr) => instr[0] === OP.SENSOR_PUT));
+  assert.ok(result.bytecode.ops.some((instr) => instr[0] === OP.KEY_PRESSED));
+  assert.ok(result.bytecode.ops.some((instr) => instr[0] === OP.MOVE));
+  assert.ok(result.bytecode.ops.some((instr) => instr[0] === OP.LOG));
+  assert.equal(result.bytecode.ops.at(-1)[0], OP.HALT);
+});
+
+test('rejects invalid variable mutation or break outside loop during bytecode compile', () => {
+  const constErr = parseRobotCode('const x = 10;\nx = 20;\nmovement.stop();', CAL);
+  assert.match(constErr.error, /const/);
+
+  const undeclaredErr = parseRobotCode('y = 5;\nmovement.stop();', CAL);
+  assert.match(undeclaredErr.error, /ยังไม่ได้ประกาศตัวแปร/);
+
+  const breakErr = parseRobotCode('break;\nmovement.stop();', CAL);
+  assert.match(breakErr.error, /break\/continue/);
 });

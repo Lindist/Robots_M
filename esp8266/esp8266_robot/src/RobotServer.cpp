@@ -4,11 +4,11 @@
 RobotServer::RobotServer(MotorController& motors,
                          SensorManager& sensors,
                          FlashStorage& storage,
-                         ScriptEngine& scriptEngine)
+                         BytecodeVM& vm)
   : _motors(motors),
     _sensors(sensors),
     _storage(storage),
-    _scriptEngine(scriptEngine),
+    _vm(vm),
     _httpServer(RobotNetConfig::HTTP_PORT),
     _webSocket(RobotNetConfig::WS_PORT) {}
 
@@ -16,11 +16,21 @@ void RobotServer::begin() {
   setupWifiAp();
   setupHttpRoutes();
 
-  _scriptEngine.onStep([this](int idx, int total, const RobotStep& step) {
-    broadcastScriptStep(idx, total, step);
+  _vm.onAction([this](int pc, int totalOps, const String& action, unsigned long ms) {
+    broadcastVmAction(pc, totalOps, action, ms);
   });
-  _scriptEngine.onDone([this]() {
+  _vm.onLog([this](const String& message) {
+    broadcastVmLog(message);
+  });
+  _vm.onSensorPut([this](const String& key, const String& value) {
+    String json = _sensors.buildKeyValueJson(key, value);
+    _webSocket.broadcastTXT(json);
+  });
+  _vm.onDone([this]() {
     broadcastScriptDone();
+  });
+  _vm.onError([this](const String& message) {
+    broadcastError(message);
   });
 
   _webSocket.begin();
@@ -69,7 +79,7 @@ void RobotServer::handleRoot() {
   String html = "<!DOCTYPE html><html><head><meta charset='UTF-8'><meta name='viewport' content='width=device-width,initial-scale=1'>";
   html += "<body style='background:#0b0f19;color:#fff;font-family:sans-serif;text-align:center;padding:30px;'>";
   html += "<h2>🤖 ESP8266 Robot Server Ready</h2>";
-  html += "<p>WebSocket Port: 81 | Script Steps: " + String(_scriptEngine.getLength()) + " (จาก Flash)</p>";
+  html += "<p>WebSocket Port: 81 | Bytecode Ops: " + String(_vm.getLength()) + " (จาก Flash)</p>";
   html += "<p>เปิด React Web IDE บนคอมพิวเตอร์เพื่อควบคุมหุ่นยนต์</p></body></html>";
   _httpServer.send(200, "text/html", html);
 }
@@ -77,11 +87,11 @@ void RobotServer::handleRoot() {
 void RobotServer::handleHttpCmd() {
   _httpServer.sendHeader("Access-Control-Allow-Origin", "*");
   if (_httpServer.hasArg("action")) {
-    _scriptEngine.stop();
+    _vm.stop();
     String act = _httpServer.arg("action");
     _motors.move(act);
     broadcastStatus();
-    _httpServer.send(200, "application/json", "{\"status\":\"OK\",\"action\":\"" + act + "\"}");
+    _httpServer.send(200, "application/json", "{\"status\":\"OK\",\"action\":\"" + escapeJson(act) + "\"}");
   } else {
     _httpServer.send(400, "text/plain", "Missing action");
   }
@@ -93,12 +103,17 @@ void RobotServer::broadcastStatus() {
   _webSocket.broadcastTXT(json);
 }
 
-void RobotServer::broadcastScriptStep(int stepIndex, int totalSteps, const RobotStep& step) {
-  String json = "{\"status\":\"SCRIPT_STEP\",\"step\":" + String(stepIndex) +
-                ",\"total\":" + String(totalSteps) +
-                ",\"action\":\"" + step.action +
-                "\",\"ms\":" + String(step.durationMs) +
+void RobotServer::broadcastVmAction(int pc, int totalOps, const String& action, unsigned long ms) {
+  String json = "{\"status\":\"VM_ACTION\",\"pc\":" + String(pc) +
+                ",\"total\":" + String(totalOps) +
+                ",\"action\":\"" + action +
+                "\",\"ms\":" + String(ms) +
                 "," + _motors.getPinsJson() + "}";
+  _webSocket.broadcastTXT(json);
+}
+
+void RobotServer::broadcastVmLog(const String& message) {
+  String json = "{\"status\":\"VM_LOG\",\"msg\":\"" + escapeJson(message) + "\"}";
   _webSocket.broadcastTXT(json);
 }
 
@@ -107,10 +122,16 @@ void RobotServer::broadcastScriptDone() {
   _webSocket.broadcastTXT(json);
 }
 
+void RobotServer::broadcastError(const String& message) {
+  String json = "{\"status\":\"ERROR\",\"msg\":\"" + escapeJson(message) + "\"}";
+  _webSocket.broadcastTXT(json);
+}
+
 void RobotServer::handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length) {
   (void)length;
   switch (type) {
     case WStype_DISCONNECTED:
+      _vm.clearKeys();
       Serial.printf("[WS] Client #%u Disconnected\n", num);
       break;
 
@@ -118,7 +139,7 @@ void RobotServer::handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payl
       IPAddress ip = _webSocket.remoteIP(num);
       Serial.printf("[WS] Client #%u Connected: %d.%d.%d.%d\n", num, ip[0], ip[1], ip[2], ip[3]);
       String welcome = "{\"status\":\"OK\",\"action\":\"" + _motors.getCurrentAction() +
-                       "\",\"scriptLoaded\":" + String(_scriptEngine.getLength()) +
+                       "\",\"scriptLoaded\":" + String(_vm.getLength()) +
                        "," + _motors.getPinsJson() +
                        "," + _storage.getConfigJson() + "}";
       _webSocket.sendTXT(num, welcome);
@@ -138,42 +159,47 @@ void RobotServer::handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payl
 }
 
 void RobotServer::handleTextCommand(uint8_t num, const String& msg) {
-  // 1. อัปโหลดสคริปต์ใหม่
-  if (msg.indexOf("UPLOAD_SCRIPT") >= 0) {
-    _scriptEngine.stop();
+  String cmd;
+  bool hasCmd = extractJsonStringField(msg, "cmd", cmd);
+
+  // 1. อัปโหลดสคริปต์ / Bytecode ใหม่
+  if (hasCmd && (cmd == "UPLOAD_BYTECODE" || cmd == "UPLOAD_SCRIPT")) {
+    _vm.stop();
     _motors.stop();
-    int count = _scriptEngine.loadFromJson(msg);
-    _storage.saveScript(msg);
-    String res = "{\"status\":\"SCRIPT_UPLOADED\",\"totalSteps\":" + String(count) + "}";
-    _webSocket.broadcastTXT(res);
+    int count = _vm.loadFromJson(msg);
+    if (count > 0) {
+      _storage.saveScript(msg);
+      String res = "{\"status\":\"SCRIPT_UPLOADED\",\"totalSteps\":" + String(count) + "}";
+      _webSocket.broadcastTXT(res);
+    } else {
+      broadcastError("ไม่สามารถแปลงโปรแกรม Bytecode บนบอร์ดได้");
+    }
     return;
   }
 
-  // 2. รันสคริปต์
-  if (msg.indexOf("RUN_SCRIPT") >= 0) {
-    if (!_scriptEngine.start()) {
-      String err = "{\"status\":\"ERROR\",\"msg\":\"ไม่มีโปรแกรมที่อัปโหลดไว้\"}";
-      _webSocket.broadcastTXT(err);
+  // 2. รันสคริปต์ Bytecode บนบอร์ด
+  if (hasCmd && cmd == "RUN_SCRIPT") {
+    if (!_vm.start()) {
+      broadcastError("ไม่มีโปรแกรมที่อัปโหลดไว้");
     }
     return;
   }
 
   // 3. ลบสคริปต์ออกจาก Flash
-  if (msg.indexOf("DELETE_SCRIPT") >= 0) {
-    _scriptEngine.clear();
+  if (hasCmd && cmd == "DELETE_SCRIPT") {
+    _vm.clear();
     _motors.stop();
     if (_storage.deleteScript()) {
       String res = "{\"status\":\"SCRIPT_DELETED\",\"action\":\"STOP\"," + _motors.getPinsJson() + "}";
       _webSocket.broadcastTXT(res);
     } else {
-      String err = "{\"status\":\"ERROR\",\"msg\":\"ลบไฟล์ script.json ไม่สำเร็จ\"}";
-      _webSocket.broadcastTXT(err);
+      broadcastError("ลบไฟล์ script.json ไม่สำเร็จ");
     }
     return;
   }
 
   // 4. บันทึกการตั้งค่า config.json ลง Flash
-  if (msg.indexOf("SAVE_CONFIG") >= 0) {
+  if (hasCmd && cmd == "SAVE_CONFIG") {
     _storage.updateConfigFromJson(msg);
     _storage.saveConfig();
     String res = "{\"status\":\"CONFIG_SAVED\"," + _storage.getConfigJson() + "}";
@@ -181,49 +207,114 @@ void RobotServer::handleTextCommand(uint8_t num, const String& msg) {
     return;
   }
 
-  // 5. อ่านค่าเซนเซอร์ด้วย {"get":"key"} -> ส่งกลับ {"key":"value"}
-  if (msg.indexOf("\"get\"") >= 0) {
-    String reqKey;
-    String reqVal;
-    if (parseJsonStringPair(msg, reqKey, reqVal) && reqKey == "get" && reqVal.length() > 0) {
-      String val = _sensors.getValue(reqVal);
-      String res = _sensors.buildKeyValueJson(reqVal, val);
-      _webSocket.sendTXT(num, res);
-      return;
+  // 5. รับเหตุการณ์คีย์บอร์ดสำหรับ keyboard.* ใน Bytecode VM
+  if (hasCmd && cmd == "KEY_DOWN") {
+    String keyVal;
+    if (extractJsonStringField(msg, "key", keyVal)) {
+      _vm.onKeyDown(keyVal);
     }
+    return;
+  }
+  if (hasCmd && cmd == "KEY_UP") {
+    String keyVal;
+    if (extractJsonStringField(msg, "key", keyVal)) {
+      _vm.onKeyUp(keyVal);
+    }
+    return;
   }
 
   // 6. หยุดฉุกเฉิน
-  if (msg.indexOf("STOP") >= 0 || msg == "S") {
-    _scriptEngine.stop();
+  if ((hasCmd && cmd == "STOP") || msg == "S") {
+    _vm.stop();
     _motors.stop();
     broadcastStatus();
     return;
   }
 
-  // 7. คำสั่งด้วยมือ (ยกเลิกสคริปต์ทันที)
-  if (msg.indexOf("FORWARD") >= 0 || msg == "F" ||
-      msg.indexOf("BACKWARD") >= 0 || msg == "B" ||
-      msg.indexOf("LEFT") >= 0 || msg == "L" ||
-      msg.indexOf("RIGHT") >= 0 || msg == "R") {
-    _scriptEngine.stop();
-    if      (msg.indexOf("FORWARD")  >= 0 || msg == "F") _motors.move("FORWARD");
-    else if (msg.indexOf("BACKWARD") >= 0 || msg == "B") _motors.move("BACKWARD");
-    else if (msg.indexOf("LEFT")     >= 0 || msg == "L") _motors.move("LEFT");
-    else if (msg.indexOf("RIGHT")    >= 0 || msg == "R") _motors.move("RIGHT");
+  // 7. คำสั่งด้วยมือ (ยกเลิกโปรแกรมอัตโนมัติทันที)
+  if ((hasCmd && (cmd == "FORWARD" || cmd == "BACKWARD" || cmd == "LEFT" || cmd == "RIGHT")) ||
+      msg == "F" || msg == "B" || msg == "L" || msg == "R") {
+    _vm.stop();
+    if      ((hasCmd && cmd == "FORWARD")  || msg == "F") _motors.move("FORWARD");
+    else if ((hasCmd && cmd == "BACKWARD") || msg == "B") _motors.move("BACKWARD");
+    else if ((hasCmd && cmd == "LEFT")     || msg == "L") _motors.move("LEFT");
+    else if ((hasCmd && cmd == "RIGHT")    || msg == "R") _motors.move("RIGHT");
 
     broadcastStatus();
     return;
   }
 
-  // 8. รับข้อมูล {"key":"value"} สำหรับ sensor.put("key", value)
+  // 8. อ่านค่าเซนเซอร์ด้วย {"get":"key"} -> ส่งกลับ {"key":"value"}
+  String reqKey;
+  if (extractJsonStringField(msg, "get", reqKey) && reqKey.length() > 0) {
+    String val = _sensors.getValue(reqKey);
+    String res = _sensors.buildKeyValueJson(reqKey, val);
+    _webSocket.sendTXT(num, res);
+    return;
+  }
+
+  // 9. รับข้อมูล {"key":"value"} สำหรับ sensor.put("key", value)
   String kvKey;
   String kvVal;
-  if (parseJsonStringPair(msg, kvKey, kvVal) && kvKey.length() > 0 && kvKey != "cmd") {
+  if (parseJsonStringPair(msg, kvKey, kvVal) && kvKey.length() > 0 && kvKey != "cmd" && kvKey != "get") {
     _sensors.putValue(kvKey, kvVal);
     String res = _sensors.buildKeyValueJson(kvKey, kvVal);
     _webSocket.broadcastTXT(res);
   }
+}
+
+bool RobotServer::extractJsonStringField(const String& json, const String& field, String& outValue) const {
+  int len = (int)json.length();
+  int fieldLen = (int)field.length();
+  bool inString = false;
+
+  for (int i = 0; i < len; i++) {
+    char c = json[i];
+    if (inString) {
+      if (c == '\\') i++;
+      else if (c == '"') inString = false;
+      continue;
+    }
+    if (c == '"') {
+      if (i + 1 + fieldLen < len && json[i + 1 + fieldLen] == '"') {
+        bool match = true;
+        for (int k = 0; k < fieldLen; k++) {
+          if (json[i + 1 + k] != field[k]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) {
+          int p = i + 2 + fieldLen;
+          while (p < len && (json[p] == ' ' || json[p] == '\t')) p++;
+          if (p < len && json[p] == ':') {
+            p++;
+            while (p < len && (json[p] == ' ' || json[p] == '\t')) p++;
+            if (p < len && json[p] == '"') {
+              p++;
+              outValue = "";
+              while (p < len) {
+                char vc = json[p++];
+                if (vc == '"') return true;
+                if (vc == '\\' && p < len) {
+                  char esc = json[p++];
+                  if (esc == 'n') outValue += '\n';
+                  else if (esc == 'r') outValue += '\r';
+                  else if (esc == 't') outValue += '\t';
+                  else outValue += esc;
+                } else {
+                  outValue += vc;
+                }
+              }
+              return false;
+            }
+          }
+        }
+      }
+      inString = true;
+    }
+  }
+  return false;
 }
 
 bool RobotServer::parseJsonStringPair(const String& json, String& outKey, String& outValue) const {
@@ -258,4 +349,25 @@ bool RobotServer::parseJsonStringPair(const String& json, String& outKey, String
   outValue = json.substring(pos, vEnd);
   outValue.trim();
   return true;
+}
+
+String RobotServer::escapeJson(const String& input) const {
+  String out;
+  out.reserve(input.length() + 4);
+  for (unsigned int i = 0; i < input.length(); i++) {
+    char c = input[i];
+    if (c == '"' || c == '\\') {
+      out += '\\';
+      out += c;
+    } else if (c == '\n') {
+      out += "\\n";
+    } else if (c == '\r') {
+      out += "\\r";
+    } else if (c == '\t') {
+      out += "\\t";
+    } else {
+      out += c;
+    }
+  }
+  return out;
 }

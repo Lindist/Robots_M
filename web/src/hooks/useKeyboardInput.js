@@ -20,13 +20,16 @@ function formatKeyDisplay(e) {
 }
 
 /**
- * Track live keyboard presses for robot script keyboard.* commands.
+ * Track live keyboard presses for robot script keyboard.* commands
+ * and optionally forward KEY_DOWN / KEY_UP events to the ESP8266 board.
  */
-export function useKeyboardInput(active) {
+export function useKeyboardInput(active, { forwardRemote = false, onRemoteKeyDown, onRemoteKeyUp } = {}) {
   const [lastKey, setLastKey] = useState('');
   const pressedSetRef = useRef(new Set());
   const lastKeyRef = useRef('');
   const waitersRef = useRef([]);
+  const remoteRef = useRef({ forwardRemote, onRemoteKeyDown, onRemoteKeyUp });
+  remoteRef.current = { forwardRemote, onRemoteKeyDown, onRemoteKeyUp };
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -39,6 +42,10 @@ export function useKeyboardInput(active) {
       pressedSetRef.current.add(normCode);
       lastKeyRef.current = display;
       setLastKey(display);
+
+      if (!e.repeat && remoteRef.current.forwardRemote) {
+        remoteRef.current.onRemoteKeyDown?.(display);
+      }
 
       if (active && waitersRef.current.length > 0) {
         const remaining = [];
@@ -54,8 +61,13 @@ export function useKeyboardInput(active) {
     };
 
     const onKeyUp = (e) => {
+      const display = formatKeyDisplay(e);
       pressedSetRef.current.delete(normalizeKeyName(e.key));
       pressedSetRef.current.delete(normalizeKeyName(e.code));
+
+      if (remoteRef.current.forwardRemote && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+        remoteRef.current.onRemoteKeyUp?.(display);
+      }
     };
 
     const onBlur = () => {

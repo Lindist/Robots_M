@@ -38,12 +38,20 @@ export default function CodeIdeTab({
   };
 
   const isError = Boolean(compileResult.error);
-  const isLive = Boolean(compileResult.isLive);
-  const statusText = isError
-    ? `❌ ${compileResult.error}`
-    : isLive
-      ? `⚡ โหมด Live (${compileResult.liveReason}) — กด Simulate หรือ Run Live`
-      : `✓ คอมไพล์ผ่าน (${compileResult.steps.length} ขั้นตอน | ~${(compileResult.totalMs / 1000).toFixed(2)}s)`;
+  const opsCount = compileResult.bytecode?.ops?.length ?? 0;
+  const varsCount = compileResult.bytecode?.vars ?? 0;
+
+  let statusText = '';
+  if (isError) {
+    statusText = `❌ ${compileResult.error}`;
+  } else if (compileResult.steps?.length > 0) {
+    statusText = `✓ คอมไพล์ผ่าน (${opsCount} คำสั่ง Bytecode | ~${(compileResult.totalMs / 1000).toFixed(2)}s) — พร้อม Upload ลงบอร์ด`;
+  } else {
+    const kbHint = compileResult.usesKeyboard
+      ? ' (ส่งปุ่มคีย์บอร์ดผ่านหน้าเว็บขณะเชื่อมต่อ)'
+      : '';
+    statusText = `✓ คอมไพล์ Bytecode ผ่าน (${opsCount} คำสั่ง VM | ${varsCount} ตัวแปร) — พร้อม Upload ลงบอร์ด${kbHint}`;
+  }
 
   return (
     <div className="tab-content active">
@@ -66,20 +74,20 @@ export default function CodeIdeTab({
           onChange={handleFileOpen}
         />
         <div className="toolbar-divider" />
-        <button type="button" className="btn btn-purple" onClick={onSimulate}>
+        <button type="button" className="btn btn-purple" onClick={onSimulate} disabled={isError}>
           ▶️ Simulate
         </button>
         <button
           type="button"
           className="btn btn-primary"
           onClick={onUpload}
-          disabled={isLive || isError}
-          title={isLive ? 'โปรแกรมที่ใช้ sensor/keyboard รันผ่านปุ่ม Run Live' : 'อัปโหลดลง Flash'}
+          disabled={isError}
+          title="คอมไพล์ Bytecode และอัปโหลดลง Flash ของบอร์ด (รองรับทุกคำสั่ง)"
         >
           ⬆️ Upload
         </button>
         <button type="button" className="btn btn-success" onClick={onRunRobot}>
-          {isLive ? '🚀 Run Live' : '🚀 Run Robot'}
+          🚀 Run Robot
         </button>
         <button
           type="button"
@@ -122,7 +130,7 @@ export default function CodeIdeTab({
         <code>repeat(4) &#123; ... &#125;</code> <code>for(let i=0; i&lt;3; i++)</code>{' '}
         <code>while(...)</code>
         <br />
-        <b>เซนเซอร์ (JSON &#123;&quot;key&quot;:&quot;value&quot;&#125;) & คีย์บอร์ด:</b>{' '}
+        <b>เซนเซอร์ (JSON &#123;&quot;key&quot;:&quot;value&quot;&#125;) & คีย์บอร์ด (รันบนบอร์ดได้):</b>{' '}
         <code>sensor.get(&quot;distance&quot;)</code> <code>sensor.put(&quot;key&quot;, val)</code>{' '}
         <code>keyboard.isPressed(&quot;W&quot;)</code> <code>keyboard.wait(&quot;Space&quot;)</code>{' '}
         <code>log(x)</code>
