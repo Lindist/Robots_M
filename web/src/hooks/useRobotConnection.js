@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showError } from '../utils/alerts';
 
 const PROTOCOL_KEYS = new Set([
   'status',
@@ -29,11 +30,13 @@ function normalizeSensorValue(raw) {
 export function useRobotConnection({
   addLog,
   onRobotState,
+  onScriptUploaded,
   onScriptStep,
   onVmAction,
   onScriptDone,
   onScriptDeleted,
   onConfigLoaded,
+  onBoardError,
   onDisconnectReset,
 }) {
   const [isConnected, setIsConnected] = useState(false);
@@ -45,21 +48,25 @@ export function useRobotConnection({
   const callbacksRef = useRef({
     addLog,
     onRobotState,
+    onScriptUploaded,
     onScriptStep,
     onVmAction,
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
+    onBoardError,
     onDisconnectReset,
   });
   callbacksRef.current = {
     addLog,
     onRobotState,
+    onScriptUploaded,
     onScriptStep,
     onVmAction,
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
+    onBoardError,
     onDisconnectReset,
   };
 
@@ -107,7 +114,7 @@ export function useRobotConnection({
           const data = JSON.parse(rawText);
 
           if (data.status === 'VM_LOG') {
-            callbacksRef.current.addLog(`💬 [บอร์ด] ${data.msg ?? ''}`, 'info');
+            callbacksRef.current.addLog(`[บอร์ด] ${data.msg ?? ''}`, 'info');
             return;
           }
 
@@ -128,8 +135,9 @@ export function useRobotConnection({
           }
 
           if (data.status === 'SCRIPT_UPLOADED') {
+            callbacksRef.current.onScriptUploaded?.(data);
             callbacksRef.current.addLog(
-              `✅ Upload สำเร็จ (${data.totalSteps} คำสั่ง Bytecode) ถูกบันทึกลง Flash ถาวรแล้ว!`,
+              `[OK] Upload สำเร็จ (${data.totalSteps} คำสั่ง Bytecode) ถูกบันทึกลง Flash ถาวรแล้ว!`,
               'rx'
             );
           } else if (data.status === 'SCRIPT_STEP') {
@@ -138,30 +146,31 @@ export function useRobotConnection({
             callbacksRef.current.onVmAction?.(data);
           } else if (data.status === 'SCRIPT_DONE') {
             callbacksRef.current.onScriptDone?.();
-            callbacksRef.current.addLog('🎉 รันโปรแกรมบนบอร์ดเสร็จสมบูรณ์!', 'rx');
+            callbacksRef.current.addLog('[DONE] รันโปรแกรมบนบอร์ดเสร็จสมบูรณ์!', 'rx');
           } else if (data.status === 'SCRIPT_DELETED') {
             callbacksRef.current.onScriptDeleted?.();
-            callbacksRef.current.addLog('🗑️ ลบไฟล์ script.json ออกจาก Flash ของบอร์ดแล้ว', 'rx');
+            callbacksRef.current.addLog('[DEL] ลบไฟล์ script.json ออกจาก Flash ของบอร์ดแล้ว', 'rx');
           } else if (data.status === 'CONFIG_SAVED') {
             if (data.config) {
               callbacksRef.current.onConfigLoaded?.(data.config);
             }
-            callbacksRef.current.addLog('💾 บันทึก config.json ลง Flash ของบอร์ดแล้ว!', 'rx');
+            callbacksRef.current.addLog('[SAVE] บันทึก config.json ลง Flash ของบอร์ดแล้ว!', 'rx');
           } else if (data.status === 'ERROR') {
             const msg = data.msg || 'เกิดข้อผิดพลาด';
-            callbacksRef.current.addLog(`❌ ${msg}`, 'err');
-            window.alert(msg);
+            callbacksRef.current.onBoardError?.(msg);
+            callbacksRef.current.addLog(`[ERROR] ${msg}`, 'err');
+            showError('เกิดข้อผิดพลาดจากบอร์ด', msg);
           } else if (data.status === 'OK') {
             if (data.scriptLoaded !== undefined && data.scriptLoaded > 0) {
               callbacksRef.current.addLog(
-                `📦 บอร์ดมีโปรแกรม Bytecode เดิมอยู่ ${data.scriptLoaded} คำสั่ง (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
+                `[FLASH] บอร์ดมีโปรแกรม Bytecode เดิมอยู่ ${data.scriptLoaded} คำสั่ง (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
                 'rx'
               );
             }
             if (data.config) {
               callbacksRef.current.onConfigLoaded?.(data.config);
               callbacksRef.current.addLog(
-                `⚙️ โหลด config.json จากบอร์ด (1m: ${data.config.meter}ms, 1cm: ${data.config.cm}ms, 90°: ${data.config.turn}ms)`,
+                `[CONFIG] โหลด config.json จากบอร์ด (1m: ${data.config.meter}ms, 1cm: ${data.config.cm}ms, 90°: ${data.config.turn}ms)`,
                 'rx'
               );
             }

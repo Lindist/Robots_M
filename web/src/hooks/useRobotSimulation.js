@@ -91,10 +91,10 @@ export function useRobotSimulation({ onStepAction, onProgress, onLog }) {
       simRunningRef.current = false;
       setSimRunning(false);
       if (res.error) {
-        onLog?.(`❌ Runtime Error: ${res.error}`, 'err');
-        onProgress({ visible: true, text: `❌ ${res.error}`, percent: 100 });
+        onLog?.(`[ERROR] Runtime Error: ${res.error}`, 'err');
+        onProgress({ visible: true, text: `Error: ${res.error}`, percent: 100 });
       } else if (!res.aborted) {
-        onLog?.('🎉 โปรแกรมทำงานเสร็จสมบูรณ์', 'rx');
+        onLog?.('[DONE] โปรแกรมทำงานเสร็จสมบูรณ์', 'rx');
         onProgress({ visible: true, text: 'เสร็จสิ้นการทำงาน', percent: 100 });
       }
     }

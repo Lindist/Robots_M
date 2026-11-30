@@ -1,24 +1,24 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { Code2, Gamepad2, SlidersHorizontal } from 'lucide-react';
+import AppHeader from './components/AppHeader';
 import CalibrationTab from './components/CalibrationTab';
 import CodeIdeTab from './components/CodeIdeTab';
-import ConnectionPanel from './components/ConnectionPanel';
 import LogPanel from './components/LogPanel';
 import ManualControlTab from './components/ManualControlTab';
-import PinStatusGrid from './components/PinStatusGrid';
-import RobotSvgModel from './components/RobotSvgModel';
-import ScriptProgressBar from './components/ScriptProgressBar';
+import SimulationPanel from './components/SimulationPanel';
 import { ACTION_PIN_MAP, DEFAULT_SCRIPT, INITIAL_PINS } from './constants/robot';
 import { useKeyboardInput } from './hooks/useKeyboardInput';
 import { useRobotConnection } from './hooks/useRobotConnection';
 import { useRobotLogs } from './hooks/useRobotLogs';
 import { useRobotSimulation } from './hooks/useRobotSimulation';
+import { confirmAction, showToast, showWarning } from './utils/alerts';
 import { loadCalibration, saveCalibration } from './utils/calibrationStorage';
 import { parseRobotCode } from './utils/scriptParser';
 
 const TABS = [
-  { id: 'ide', label: '💻 เขียนโปรแกรม' },
-  { id: 'manual', label: '🎮 บังคับมือ' },
-  { id: 'calibration', label: '⚙️ ตั้งค่าเวลา' },
+  { id: 'ide', label: 'เขียนโปรแกรม', icon: Code2 },
+  { id: 'manual', label: 'บังคับมือ', icon: Gamepad2 },
+  { id: 'calibration', label: 'ตั้งค่าเวลา', icon: SlidersHorizontal },
 ];
 
 export default function App() {
@@ -34,6 +34,8 @@ export default function App() {
   const [pins, setPins] = useState(INITIAL_PINS);
   const [badgeOverride, setBadgeOverride] = useState(null);
   const [progress, setProgress] = useState({ visible: false, text: '', percent: 0 });
+  const [isUploading, setIsUploading] = useState(false);
+  const [isBoardRunning, setIsBoardRunning] = useState(false);
 
   const { logs, addLog, clearLogs } = useRobotLogs();
 
@@ -84,9 +86,21 @@ export default function App() {
     setBadgeOverride({ label: `VM ${pc}/${total}`, variant: 'run' });
   }, []);
 
+  const handleScriptUploaded = useCallback((data) => {
+    setIsUploading(false);
+    showToast(`อัปโหลดสำเร็จ (${data.totalSteps} คำสั่ง Bytecode)`, 'success');
+  }, []);
+
   const handleScriptDone = useCallback(() => {
+    setIsBoardRunning(false);
     setBadgeOverride({ label: 'DONE', variant: 'on' });
     setProgress((prev) => ({ ...prev, text: 'เสร็จสิ้น', percent: 100 }));
+    showToast('รันโปรแกรมบนบอร์ดเสร็จสมบูรณ์!', 'success');
+  }, []);
+
+  const handleBoardError = useCallback(() => {
+    setIsUploading(false);
+    setIsBoardRunning(false);
   }, []);
 
   const handleScriptDeleted = useCallback(() => {
@@ -105,6 +119,8 @@ export default function App() {
   }, []);
 
   const handleDisconnectReset = useCallback(() => {
+    setIsUploading(false);
+    setIsBoardRunning(false);
     setBadgeOverride(null);
     applyActionLocally('STOP');
   }, [applyActionLocally]);
@@ -119,11 +135,13 @@ export default function App() {
   } = useRobotConnection({
     addLog,
     onRobotState: handleRobotState,
+    onScriptUploaded: handleScriptUploaded,
     onScriptStep: handleScriptStep,
     onVmAction: handleVmAction,
     onScriptDone: handleScriptDone,
     onScriptDeleted: handleScriptDeleted,
     onConfigLoaded: handleConfigLoaded,
+    onBoardError: handleBoardError,
     onDisconnectReset: handleDisconnectReset,
   });
 
@@ -162,7 +180,7 @@ export default function App() {
 
   const handleSaveConfigToBoard = useCallback(() => {
     if (!isConnected) {
-      window.alert('กรุณาเชื่อมต่อบอร์ดก่อนบันทึก config.json');
+      showWarning('ยังไม่ได้เชื่อมต่อบอร์ด', 'กรุณาเชื่อมต่อบอร์ดก่อนบันทึก config.json');
       return;
     }
     sendJson({
@@ -174,15 +192,17 @@ export default function App() {
   }, [calibration, isConnected, sendJson]);
 
   const handleSimulate = useCallback(() => {
-    if (compileResult.error) return;
+    if (simRunning || compileResult.error) return;
     setBadgeOverride(null);
 
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
 
+    showToast('กำลังจำลองการทำงาน (Simulate)...', 'info');
+
     if (compileResult.isLive) {
-      addLog(`▶️ จำลองโปรแกรมในเบราว์เซอร์ (${compileResult.liveReason})`, 'tx');
+      addLog(`[SIM] จำลองโปรแกรมในเบราว์เซอร์ (${compileResult.liveReason})`, 'tx');
       startAstProgram(compileResult.ast, {
         calibration,
         onAction: async (act) => {
@@ -197,7 +217,7 @@ export default function App() {
       return;
     }
 
-    addLog(`▶️ จำลองบน SVG (${compileResult.steps.length} ขั้นตอน)`, 'tx');
+    addLog(`[SIM] จำลองบน SVG (${compileResult.steps.length} ขั้นตอน)`, 'tx');
     startSimulation(compileResult.steps);
   }, [
     addLog,
@@ -207,55 +227,77 @@ export default function App() {
     getSensorValue,
     keyboard,
     putSensorValue,
+    simRunning,
     startAstProgram,
     startSimulation,
   ]);
 
   const handleUpload = useCallback(() => {
+    if (isUploading || isBoardRunning) return;
     stopSimulation();
     if (compileResult.error || !compileResult.bytecode) return;
     if (!isConnected) {
-      window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Upload');
+      showWarning('ยังไม่ได้เชื่อมต่อบอร์ด', 'กรุณาเชื่อมต่อบอร์ดก่อน Upload');
       return;
     }
-    sendJson(compileResult.bytecode);
-  }, [compileResult, isConnected, sendJson, stopSimulation]);
+    setIsUploading(true);
+    const sent = sendJson(compileResult.bytecode);
+    if (!sent) {
+      setIsUploading(false);
+      return;
+    }
+    showToast('กำลังอัปโหลดโปรแกรมลงบอร์ด...', 'info');
+  }, [compileResult, isBoardRunning, isConnected, isUploading, sendJson, stopSimulation]);
 
   const handleRunRobot = useCallback(() => {
+    if (isUploading || isBoardRunning) return;
     stopSimulation();
     if (!isConnected) {
-      window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Run');
+      showWarning('ยังไม่ได้เชื่อมต่อบอร์ด', 'กรุณาเชื่อมต่อบอร์ดก่อน Run');
       return;
     }
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-    sendJson({ cmd: 'RUN_SCRIPT' });
-    addLog('🚀 สั่ง Run Robot (รัน Bytecode จาก Flash บนบอร์ด)', 'tx');
-  }, [addLog, isConnected, sendJson, stopSimulation]);
+    setIsBoardRunning(true);
+    const sent = sendJson({ cmd: 'RUN_SCRIPT' });
+    if (!sent) {
+      setIsBoardRunning(false);
+      return;
+    }
+    showToast('กำลังสั่งหุ่นยนต์ทำงาน (Run Robot)...', 'info');
+    addLog('[RUN] สั่ง Run Robot (รัน Bytecode จาก Flash บนบอร์ด)', 'tx');
+  }, [addLog, isBoardRunning, isConnected, isUploading, sendJson, stopSimulation]);
 
-  const handleDeleteBoardScript = useCallback(() => {
+  const handleDeleteBoardScript = useCallback(async () => {
     stopSimulation();
     if (!isConnected) {
-      window.alert('กรุณาเชื่อมต่อบอร์ดก่อนลบไฟล์ script.json');
+      showWarning('ยังไม่ได้เชื่อมต่อบอร์ด', 'กรุณาเชื่อมต่อบอร์ดก่อนลบไฟล์ script.json');
       return;
     }
-    if (!window.confirm('ต้องการลบไฟล์ script.json ออกจาก Flash ของบอร์ดใช่หรือไม่?')) {
-      return;
-    }
+    const confirmed = await confirmAction({
+      title: 'ลบไฟล์บนบอร์ด?',
+      text: 'ต้องการลบไฟล์ script.json ออกจาก Flash ของบอร์ดใช่หรือไม่?',
+      confirmText: 'ลบไฟล์',
+      cancelText: 'ยกเลิก',
+    });
+    if (!confirmed) return;
+
     sendJson({ cmd: 'DELETE_SCRIPT' });
-    addLog('🗑️ ส่งคำสั่งลบไฟล์ script.json บนบอร์ด', 'tx');
+    addLog('[DEL] ส่งคำสั่งลบไฟล์ script.json บนบอร์ด', 'tx');
   }, [addLog, isConnected, sendJson, stopSimulation]);
 
   const handleEmergencyStop = useCallback(() => {
     stopSimulation();
+    setIsUploading(false);
+    setIsBoardRunning(false);
     setBadgeOverride(null);
     applyActionLocally('STOP');
     setProgress((prev) => ({ ...prev, visible: false }));
     if (isConnected) {
       sendJson({ cmd: 'STOP' });
     }
-    addLog('🛑 หยุดฉุกเฉิน!', 'err');
+    addLog('[STOP] หยุดฉุกเฉิน!', 'err');
   }, [addLog, applyActionLocally, isConnected, sendJson, stopSimulation]);
 
   const handleManualCommand = useCallback((cmd) => {
@@ -269,7 +311,7 @@ export default function App() {
 
   const handleTestCalibration = useCallback((testAction, durationMs) => {
     if (!isConnected) {
-      window.alert('กรุณาเชื่อมต่อบอร์ดก่อนทดสอบ');
+      showWarning('ยังไม่ได้เชื่อมต่อบอร์ด', 'กรุณาเชื่อมต่อบอร์ดก่อนทดสอบ');
       return;
     }
     const steps = [
@@ -288,52 +330,53 @@ export default function App() {
     : { label: action, variant: action === 'STOP' ? 'off' : 'on' };
 
   return (
-    <>
-      <header>
-        <h1>🤖 ESP8266 Robot Web IDE</h1>
-        <p>เขียนโปรแกรม + จำลอง + คอมไพล์ Bytecode ลงบอร์ดจริง | รองรับตัวแปร ลูป เงื่อนไข เซนเซอร์ คีย์บอร์ด</p>
-      </header>
+    <div className="flex min-h-screen w-full flex-col items-center px-4 py-5">
+      <AppHeader />
 
-      <div className="container">
-        <div className="card">
-          <div className="card-title">
-            <span>โมเดลจำลอง (SVG)</span>
-            <span className={`badge badge-${statusBadge.variant}`}>{statusBadge.label}</span>
-          </div>
+      <div className="grid w-full max-w-[1180px] grid-cols-1 gap-4 lg:grid-cols-[400px_1fr]">
+        <SimulationPanel
+          action={action}
+          statusBadge={statusBadge}
+          progress={progress}
+          pins={pins}
+          ip={ip}
+          port={port}
+          isConnected={isConnected}
+          isConnecting={isConnecting}
+          onIpChange={setIp}
+          onPortChange={setPort}
+          onToggleConnect={() => toggleConnection(ip, port)}
+        />
 
-          <RobotSvgModel action={action} />
-          <ScriptProgressBar {...progress} />
-          <PinStatusGrid pins={pins} />
-
-          <ConnectionPanel
-            ip={ip}
-            port={port}
-            isConnected={isConnected}
-            isConnecting={isConnecting}
-            onIpChange={setIp}
-            onPortChange={setPort}
-            onToggleConnect={() => toggleConnection(ip, port)}
-          />
-        </div>
-
-        <div className="card">
-          <div className="tabs">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={`tab-btn ${activeTab === tab.id ? 'active' : ''}`}
-                onClick={() => setActiveTab(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
+        <div className="flex flex-col gap-3 rounded-2xl border border-[#233150] bg-[#151d30] p-4 shadow-xl">
+          <div className="flex flex-wrap gap-1.5 border-b border-[#233150] pb-2">
+            {TABS.map(({ id, label, icon: Icon }) => {
+              const isActive = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3.5 py-1.5 text-sm font-semibold transition ${
+                    isActive
+                      ? 'border-sky-400 bg-sky-400/15 text-sky-400'
+                      : 'border-transparent bg-[#0d1424] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  {label}
+                </button>
+              );
+            })}
           </div>
 
           {activeTab === 'ide' && (
             <CodeIdeTab
               code={code}
               compileResult={compileResult}
+              simRunning={simRunning}
+              isUploading={isUploading}
+              isBoardRunning={isBoardRunning}
               onCodeChange={setCode}
               onSimulate={handleSimulate}
               onUpload={handleUpload}
@@ -366,6 +409,6 @@ export default function App() {
           <LogPanel logs={logs} onClear={clearLogs} />
         </div>
       </div>
-    </>
+    </div>
   );
 }

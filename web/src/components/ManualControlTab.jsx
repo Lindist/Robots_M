@@ -1,34 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Lightbulb, Square } from 'lucide-react';
 import { KEY_ACTION_MAP } from '../constants/robot';
-
-function DPadButton({ action, icon, label, isStop = false, isPressed, holdMode, onPress, onRelease }) {
-  const handleStart = (e) => {
-    if (e.type === 'touchstart') e.preventDefault();
-    onPress(action);
-  };
-
-  const handleEnd = (e) => {
-    if (e.type === 'touchend') e.preventDefault();
-    if (!isStop && holdMode && isPressed) {
-      onRelease();
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      className={`ctrl-btn ${isStop ? 'ctrl-btn-stop' : ''} ${isPressed ? 'pressed' : ''}`}
-      onMouseDown={handleStart}
-      onMouseUp={handleEnd}
-      onMouseLeave={handleEnd}
-      onTouchStart={handleStart}
-      onTouchEnd={handleEnd}
-    >
-      {icon}
-      <span>{label}</span>
-    </button>
-  );
-}
+import DPadButton from './DPadButton';
 
 export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCommand }) {
   const [pressedAction, setPressedAction] = useState(null);
@@ -90,22 +63,25 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
   }, [holdMode, onSendCommand]);
 
   return (
-    <div className="tab-content active">
-      <div className="hold-mode-row">
-        <label htmlFor="hold-mode-toggle">โหมดกดค้าง (ปล่อย = หยุด):</label>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between rounded-lg border border-[#233150] bg-[#0d1424] px-3 py-2 text-sm text-slate-400">
+        <label htmlFor="hold-mode-toggle" className="cursor-pointer">
+          โหมดกดค้าง (ปล่อย = หยุด):
+        </label>
         <input
           id="hold-mode-toggle"
           type="checkbox"
           checked={holdMode}
           onChange={(e) => onHoldModeChange(e.target.checked)}
+          className="h-4 w-4 cursor-pointer accent-sky-400"
         />
       </div>
 
-      <div className="d-pad-container">
-        <div className="d-pad-row">
+      <div className="my-2.5 flex flex-col items-center gap-2.5">
+        <div className="flex gap-2.5">
           <DPadButton
             action="FORWARD"
-            icon="▲"
+            icon={ArrowUp}
             label="เดินหน้า"
             isPressed={pressedAction === 'FORWARD'}
             holdMode={holdMode}
@@ -113,10 +89,10 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
             onRelease={handleRelease}
           />
         </div>
-        <div className="d-pad-row">
+        <div className="flex gap-2.5">
           <DPadButton
             action="LEFT"
-            icon="◄"
+            icon={ArrowLeft}
             label="ซ้าย"
             isPressed={pressedAction === 'LEFT'}
             holdMode={holdMode}
@@ -125,7 +101,7 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
           />
           <DPadButton
             action="STOP"
-            icon="■"
+            icon={Square}
             label="หยุด"
             isStop
             isPressed={pressedAction === 'STOP'}
@@ -135,7 +111,7 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
           />
           <DPadButton
             action="RIGHT"
-            icon="►"
+            icon={ArrowRight}
             label="ขวา"
             isPressed={pressedAction === 'RIGHT'}
             holdMode={holdMode}
@@ -143,10 +119,10 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
             onRelease={handleRelease}
           />
         </div>
-        <div className="d-pad-row">
+        <div className="flex gap-2.5">
           <DPadButton
             action="BACKWARD"
-            icon="▼"
+            icon={ArrowDown}
             label="ถอยหลัง"
             isPressed={pressedAction === 'BACKWARD'}
             holdMode={holdMode}
@@ -156,9 +132,16 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
         </div>
       </div>
 
-      <div className="cheatsheet">
-        💡 ใช้คีย์ <code>W</code> <code>A</code> <code>S</code> <code>D</code> หรือปุ่มลูกศร |{' '}
-        <code>Spacebar</code> = หยุด | โหมดกดค้าง (ปล่อย = หยุด)
+      <div className="flex items-center gap-2 rounded-md border-l-3 border-sky-400 bg-sky-400/5 px-2.5 py-2 text-xs leading-relaxed text-slate-400">
+        <Lightbulb className="h-4 w-4 shrink-0 text-amber-400" />
+        <span>
+          ใช้คีย์ <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-sky-400">W</code>{' '}
+          <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-sky-400">A</code>{' '}
+          <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-sky-400">S</code>{' '}
+          <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-sky-400">D</code> หรือปุ่มลูกศร |{' '}
+          <code className="rounded bg-slate-800 px-1 py-0.5 font-mono text-sky-400">Spacebar</code> = หยุด | โหมดกดค้าง
+          (ปล่อย = หยุด)
+        </span>
       </div>
     </div>
   );

@@ -47,8 +47,13 @@ export default function RobotSvgModel({ action }) {
   const visuals = VISUAL_STATE_MAP[action] || VISUAL_STATE_MAP.STOP;
 
   return (
-    <div className="svg-stage">
-      <svg id="robot-svg" viewBox="0 0 300 320" xmlns="http://www.w3.org/2000/svg">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#233150] bg-[#0c1220] p-2.5">
+      <svg
+        id="robot-svg"
+        viewBox="0 0 300 320"
+        xmlns="http://www.w3.org/2000/svg"
+        className="h-auto w-full max-w-[260px] drop-shadow-[0_6px_20px_rgba(0,0,0,0.6)]"
+      >
         <defs>
           <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
             <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#1f293d" strokeWidth="0.5" />
@@ -67,10 +72,10 @@ export default function RobotSvgModel({ action }) {
 
         <rect width="300" height="320" fill="url(#grid)" rx="12" opacity="0.4" />
         <text x="150" y="20" fill="#38bdf8" fontSize="11" fontWeight="600" textAnchor="middle">
-          ▲ ด้านหน้า
+          ด้านหน้า
         </text>
         <text x="150" y="310" fill="#64748b" fontSize="10" textAnchor="middle">
-          ▼ ด้านหลัง
+          ด้านหลัง
         </text>
 
         <g className={`arrow-indicator ${visuals.arrow === 'fwd' ? 'visible' : ''}`}>

@@ -10,11 +10,15 @@
     "test": "node --test src/utils/scriptParser.test.js"
   },
   "dependencies": {
+    "lucide-react": "^1.84.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "sweetalert2": "^11.26.26"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.3.5",
     "vite": "^6.2.0"
   }
 }

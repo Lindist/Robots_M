@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, ScrollText, Trash2 } from 'lucide-react';
 
 const LOG_CLASS_MAP = {
-  tx: 'log-tx',
-  rx: 'log-rx',
-  err: 'log-err',
-  muted: 'log-muted',
-  info: '',
+  tx: 'text-sky-400',
+  rx: 'text-emerald-400',
+  err: 'text-red-400',
+  muted: 'text-slate-500',
+  info: 'text-indigo-300',
 };
 
 const DEFAULT_HEIGHT = 100;
@@ -84,7 +85,7 @@ export default function LogPanel({ logs, onClear }) {
   };
 
   return (
-    <div className={`log-panel${isDragging ? ' is-resizing' : ''}`}>
+    <div className={`mt-auto flex flex-col gap-2 ${isDragging ? 'select-none' : ''}`}>
       <div
         role="separator"
         aria-orientation="horizontal"
@@ -93,36 +94,56 @@ export default function LogPanel({ logs, onClear }) {
         aria-valuemax={MAX_HEIGHT}
         aria-valuenow={isCollapsed ? 0 : height}
         tabIndex={0}
-        className="log-resize-handle"
         title="ลากขึ้น/ลงเพื่อปรับขนาด (ดับเบิลคลิกเพื่อรีเซ็ต)"
         onPointerDown={handleResizeStart}
         onDoubleClick={handleResetHeight}
         onKeyDown={handleResizeKeyDown}
+        className={`group -mb-1 flex h-3 cursor-ns-resize touch-none items-center justify-center rounded-md transition-colors hover:bg-sky-400/15 focus-visible:bg-sky-400/15 focus-visible:outline-none ${
+          isDragging ? 'bg-sky-400/15' : ''
+        }`}
       >
-        <span className="log-resize-grip" aria-hidden="true" />
+        <span
+          aria-hidden="true"
+          className={`h-1 w-11 rounded-full transition-colors group-hover:bg-sky-400 group-focus-visible:bg-sky-400 ${
+            isDragging ? 'bg-sky-400' : 'bg-slate-700'
+          }`}
+        />
       </div>
 
-      <div className="card-title card-title-log">
-        <span>📝 Log</span>
-        <div className="log-actions">
+      <div className="flex items-center justify-between border-b border-[#233150] pb-2 text-sm font-semibold text-sky-400">
+        <span className="inline-flex items-center gap-1.5">
+          <ScrollText className="h-4 w-4" />
+          Log
+        </span>
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            className="btn btn-secondary btn-xs"
             onClick={() => setIsCollapsed((prev) => !prev)}
             title={isCollapsed ? 'ขยาย Log' : 'ย่อ Log'}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-slate-700 px-2 py-0.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-600"
           >
-            {isCollapsed ? '▲ ขยาย' : '▼ ย่อ'}
+            {isCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {isCollapsed ? 'ขยาย' : 'ย่อ'}
           </button>
-          <button type="button" className="btn btn-secondary btn-xs" onClick={onClear}>
+          <button
+            type="button"
+            onClick={onClear}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-slate-700 px-2 py-0.5 text-xs font-semibold text-slate-100 transition hover:bg-slate-600"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
             ล้าง
           </button>
         </div>
       </div>
 
       {!isCollapsed && (
-        <div ref={boxRef} className="log-box" style={{ height: `${height}px` }}>
+        <div
+          ref={boxRef}
+          style={{ height: `${height}px` }}
+          className="overflow-y-auto rounded-xl border border-slate-800 bg-[#070b13] p-2 font-mono text-xs leading-relaxed text-indigo-300"
+        >
           {logs.map((entry) => (
-            <div key={entry.id} className={LOG_CLASS_MAP[entry.type] || ''}>
+            <div key={entry.id} className={LOG_CLASS_MAP[entry.type] || 'text-indigo-300'}>
               {entry.time ? `[${entry.time}] ${entry.msg}` : entry.msg}
             </div>
           ))}
