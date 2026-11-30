@@ -68,11 +68,24 @@ export default function ManualControlTab({ holdMode, onHoldModeChange, onSendCom
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    const onBlur = () => {
+      if (activeKeyRef.current) {
+        const action = KEY_ACTION_MAP[activeKeyRef.current];
+        activeKeyRef.current = null;
+        setPressedAction(null);
+        if (holdMode && action !== 'STOP') {
+          onSendCommand('STOP');
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    window.addEventListener('keyup', onKeyUp, { capture: true });
+    window.addEventListener('blur', onBlur);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      window.removeEventListener('keyup', onKeyUp, { capture: true });
+      window.removeEventListener('blur', onBlur);
     };
   }, [holdMode, onSendCommand]);
 

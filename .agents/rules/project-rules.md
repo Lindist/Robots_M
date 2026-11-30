@@ -22,3 +22,8 @@ trigger: always_on
 5. **ใช้ Icon จาก Lucide เท่านั้น**
    - ใช้ไอคอนจาก [Lucide Icons](https://lucide.dev/icons/) (เช่น `lucide-react`) เท่านั้น
    - **ห้าม** ใช้ไอคอนจากระบบปฏิบัติการ Windows (เช่น Windows emojis, system glyphs หรือไอคอนจาก OS)
+
+6. **ใช้sweet alert2**
+   - เพื่อทำหน้ายืนยัน และแจ้งเตือน
+
+7. **ไม่ใช่CNDในการดาวห์โหลดpackageมาใช้งาน**

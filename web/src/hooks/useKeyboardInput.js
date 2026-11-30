@@ -14,18 +14,27 @@ function matchesEvent(e, targetNormalized) {
 }
 
 function formatKeyDisplay(e) {
-  if (e.code === 'Space') return 'Space';
-  if (e.code.startsWith('Key') && e.code.length === 4) return e.code.slice(3);
-  return e.key.length === 1 ? e.key.toUpperCase() : e.code || e.key;
+  const code = e.code || '';
+  const key = e.key || '';
+  if (code === 'Space') return 'Space';
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3);
+  return key.length === 1 ? key.toUpperCase() : code || key;
+}
+
+function isEditableTarget(target) {
+  if (!target) return false;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target.isContentEditable);
 }
 
 /**
- * Track live keyboard presses for robot script keyboard.* commands
+ * Track live keyboard presses across the whole window for robot script keyboard.* commands
  * and optionally forward KEY_DOWN / KEY_UP events to the ESP8266 board.
  */
 export function useKeyboardInput(active, { forwardRemote = false, onRemoteKeyDown, onRemoteKeyUp } = {}) {
   const [lastKey, setLastKey] = useState('');
   const pressedSetRef = useRef(new Set());
+  const remotePressedRef = useRef(new Map());
   const lastKeyRef = useRef('');
   const waitersRef = useRef([]);
   const remoteRef = useRef({ forwardRemote, onRemoteKeyDown, onRemoteKeyUp });
@@ -33,17 +42,26 @@ export function useKeyboardInput(active, { forwardRemote = false, onRemoteKeyDow
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (isEditableTarget(e.target)) return;
 
       const display = formatKeyDisplay(e);
       const normKey = normalizeKeyName(e.key);
       const normCode = normalizeKeyName(e.code);
-      pressedSetRef.current.add(normKey);
-      pressedSetRef.current.add(normCode);
+
+      if ((active || remoteRef.current.forwardRemote) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === 'Space' || e.code?.startsWith('Arrow') || active) {
+          e.preventDefault();
+        }
+      }
+
+      if (normKey) pressedSetRef.current.add(normKey);
+      if (normCode) pressedSetRef.current.add(normCode);
       lastKeyRef.current = display;
       setLastKey(display);
 
       if (!e.repeat && remoteRef.current.forwardRemote) {
+        const trackKey = normCode || normKey;
+        if (trackKey) remotePressedRef.current.set(trackKey, display);
         remoteRef.current.onRemoteKeyDown?.(display);
       }
 
@@ -62,24 +80,36 @@ export function useKeyboardInput(active, { forwardRemote = false, onRemoteKeyDow
 
     const onKeyUp = (e) => {
       const display = formatKeyDisplay(e);
-      pressedSetRef.current.delete(normalizeKeyName(e.key));
-      pressedSetRef.current.delete(normalizeKeyName(e.code));
+      const normKey = normalizeKeyName(e.key);
+      const normCode = normalizeKeyName(e.code);
+      pressedSetRef.current.delete(normKey);
+      pressedSetRef.current.delete(normCode);
 
-      if (remoteRef.current.forwardRemote && !['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+      const trackKey = normCode || normKey;
+      const wasRemotePressed = trackKey ? remotePressedRef.current.has(trackKey) : false;
+      if (trackKey) remotePressedRef.current.delete(trackKey);
+
+      if (wasRemotePressed || (remoteRef.current.forwardRemote && !isEditableTarget(e.target))) {
         remoteRef.current.onRemoteKeyUp?.(display);
       }
     };
 
     const onBlur = () => {
       pressedSetRef.current.clear();
+      if (remotePressedRef.current.size > 0) {
+        for (const display of remotePressedRef.current.values()) {
+          remoteRef.current.onRemoteKeyUp?.(display);
+        }
+        remotePressedRef.current.clear();
+      }
     };
 
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    window.addEventListener('keyup', onKeyUp, { capture: true });
     window.addEventListener('blur', onBlur);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onKeyDown, { capture: true });
+      window.removeEventListener('keyup', onKeyUp, { capture: true });
       window.removeEventListener('blur', onBlur);
     };
   }, [active]);

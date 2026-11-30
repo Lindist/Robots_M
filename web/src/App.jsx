@@ -130,8 +130,8 @@ export default function App() {
   const sendJsonRef = useRef(sendJson);
   sendJsonRef.current = sendJson;
 
-  const keyboard = useKeyboardInput(activeTab === 'ide' && simRunning, {
-    forwardRemote: activeTab === 'ide' && isConnected && !simRunning,
+  const keyboard = useKeyboardInput(simRunning, {
+    forwardRemote: isConnected && !simRunning && activeTab !== 'manual',
     onRemoteKeyDown: useCallback((key) => {
       sendJsonRef.current({ cmd: 'KEY_DOWN', key });
     }, []),
@@ -177,7 +177,7 @@ export default function App() {
     if (compileResult.error) return;
     setBadgeOverride(null);
 
-    if (document.activeElement?.tagName === 'TEXTAREA') {
+    if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
 
@@ -227,7 +227,7 @@ export default function App() {
       window.alert('กรุณาเชื่อมต่อบอร์ดก่อน Run');
       return;
     }
-    if (document.activeElement?.tagName === 'TEXTAREA') {
+    if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
     sendJson({ cmd: 'RUN_SCRIPT' });
