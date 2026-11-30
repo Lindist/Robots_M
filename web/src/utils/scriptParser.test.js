@@ -118,6 +118,31 @@ test('executes sensor.get("key") and sensor.put("key", value) with keyboard in l
   assert.match(logs[0], /obstacle 15/);
 });
 
+test('supports string-concatenated units like val + "m" or val + "ms"', async () => {
+  const code = `
+    let val = sensor.get("data1");
+    movement.forward(val + "ms");
+    wait(val + "ms");
+  `;
+  const compiled = parseRobotCode(code, CAL);
+  assert.equal(compiled.error, undefined);
+
+  const actions = [];
+  const execRes = await executeAstLive(compiled.ast, {
+    calibration: CAL,
+    signal: new AbortController().signal,
+    onAction: async (act) => actions.push(act),
+    sensor: {
+      get: async () => 5,
+      put: async () => {},
+    },
+    keyboard: { isPressed: () => false, getLast: () => '', waitForKey: async () => '' },
+  });
+
+  assert.equal(execRes.error, undefined);
+  assert.deepEqual(actions, ['FORWARD', 'STOP', 'STOP']);
+});
+
 test('returns descriptive error on invalid syntax or empty program', () => {
   assert.match(parseRobotCode('movement.fly(10m);').error, /บรรทัดที่ 1/);
   assert.match(parseRobotCode('sensor.get();').error, /sensor\.get/);

@@ -46,9 +46,22 @@ function resolveLiteralUnit(value, unit, cal) {
   return makeUnitMs(value * multipliers[unit]);
 }
 
+const STRING_UNIT_PATTERN = /^([0-9]+(?:\.[0-9]+)?)\s*(m|cm|s|ms|deg)?$/i;
+
 function resolveCommandMs(commandName, argVal, cal) {
   if (isUnitValue(argVal)) {
     return Math.max(0, Math.round(argVal.value));
+  }
+  if (typeof argVal === 'string') {
+    const match = argVal.trim().match(STRING_UNIT_PATTERN);
+    if (match) {
+      const parsedNum = parseFloat(match[1]);
+      const parsedUnit = (match[2] || '').toLowerCase();
+      if (parsedUnit) {
+        return Math.max(0, Math.round(resolveLiteralUnit(parsedNum, parsedUnit, cal).value));
+      }
+      return resolveCommandMs(commandName, parsedNum, cal);
+    }
   }
   const num = Number(argVal);
   if (Number.isNaN(num) || num < 0) {

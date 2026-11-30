@@ -8,6 +8,9 @@ void SensorManager::begin() {
   digitalWrite(_trigPin, LOW);
   pinMode(_echoPin, INPUT);
   pinMode(_digPin, INPUT);
+
+  // ค่า Mock Sensor เริ่มต้นสำหรับทดสอบรับ-ส่ง {"data1":"value"}
+  putValue("data1", "25");
 }
 
 long SensorManager::readDistanceCm() {
