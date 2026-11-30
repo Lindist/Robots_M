@@ -17,10 +17,10 @@
 ### 2. ขาเซนเซอร์ (Sensor Pins)
 | ขาบนบอร์ด | GPIO | ฟังก์ชัน | คำสั่งใน Web IDE |
 | :---: | :---: | :--- | :--- |
-| **D7** | GPIO13 | Ultrasonic `TRIG` (HC-SR04) | `sensor.distance()` |
-| **D8** | GPIO15 | Ultrasonic `ECHO` (HC-SR04) | `sensor.distance()` (คืนค่าเป็น cm, timeout = `999`) |
-| **D0** | GPIO16 | Digital Sensor Input (`0` / `1`) | `sensor.digital("D0")` |
-| **A0** | ADC0 | Analog Sensor Input (`0` - `1023`) | `sensor.analog()` |
+| **D7** | GPIO13 | Ultrasonic `TRIG` (HC-SR04) | `sensor.get("distance")` |
+| **D8** | GPIO15 | Ultrasonic `ECHO` (HC-SR04) | `sensor.get("distance")` (คืนค่าเป็น cm, timeout = `999`) |
+| **D0** | GPIO16 | Digital Sensor Input (`0` / `1`) | `sensor.get("d0")` |
+| **A0** | ADC0 | Analog Sensor Input (`0` - `1023`) | `sensor.get("a0")` |
 
 ---
 
@@ -54,7 +54,7 @@
 
 > **โหมดการทำงานอัตโนมัติ:**
 > - **Static Mode (Flash):** โค้ดที่ใช้คำสั่งพื้นฐาน, ตัวแปร, `if/else`, `repeat`, `for`, `while` แบบมีขอบเขต จะคอมไพล์เป็นขั้นตอน (สูงสุด 50 ขั้นตอน) เพื่อ **⬆️ Upload** ลง `/script.json` บน Flash และรันบนบอร์ดได้อิสระ
-> - **Live Mode (Real-time):** โค้ดที่ใช้ `sensor.*`, `keyboard.*` หรือ `while(true)` จะทำงานแบบ Real-time ผ่านปุ่ม **▶️ Simulate** (จำลองด้วยสไลเดอร์เซนเซอร์/คีย์บอร์ด) หรือ **🚀 Run Live** (สั่งงานบอร์ดและอ่านเซนเซอร์จริงผ่าน WebSocket)
+> - **Live Mode (Real-time):** โค้ดที่ใช้ `sensor.*`, `keyboard.*` หรือ `while(true)` จะทำงานแบบ Real-time ผ่านปุ่ม **▶️ Simulate** หรือ **🚀 Run Live** (สื่อสารกับบอร์ดด้วย JSON รูปแบบ `{"key":"value"}` ผ่าน WebSocket)
 
 ### 1. คำสั่งเคลื่อนที่และหน่วงเวลา
 | คำสั่ง | ตัวอย่าง | คำอธิบาย |
@@ -90,7 +90,7 @@ movement.right(turnAngle);
 รองรับตัวดำเนินการเปรียบเทียบ `==`, `!=`, `<`, `<=`, `>`, `>=` และตรรกะ `&&`, `||`, `!`
 
 ```js
-let d = sensor.distance();
+let d = sensor.get("distance");
 
 if (d < 20) {
   movement.backward(500ms);
@@ -132,13 +132,17 @@ while (step < 2) {
 
 ---
 
-### 5. การรับข้อมูลจากเซนเซอร์อุปกรณ์ (`sensor.*`)
-| คำสั่ง | ค่าที่คืนกลับ | คำอธิบาย |
+### 5. การรับ-ส่งข้อมูลกับบอร์ด (`sensor.get` / `sensor.put`)
+ใช้รูปแบบ JSON **`{"key":"value"}`** ในการรับ-ส่งข้อมูลระหว่างบอร์ด ESP8266 และ Web IDE:
+
+| คำสั่ง | รูปแบบ WebSocket ที่ส่ง / รับ | คำอธิบาย |
 | :--- | :--- | :--- |
-| `sensor.distance()` | ตัวเลข (`cm`) | อ่านระยะทางจาก Ultrasonic (`D7`/`D8`) |
-| `sensor.analog()` | `0` – `1023` | อ่านค่าแรงดันอนาล็อกจากขา `A0` |
-| `sensor.digital("D0")` | `0` หรือ `1` | อ่านค่าดิจิทัลจากขา `D0` |
-| `sensor.read("ชื่อ")` | ตัวเลข | รองรับ `"distance"`, `"A0"`, `"D0"` |
+| `sensor.get("distance")` | ส่ง `{"get":"distance"}` ← บอร์ดตอบ `{"distance":"25"}` | อ่านระยะทางจาก Ultrasonic (`D7`/`D8`) |
+| `sensor.get("d0")` | ส่ง `{"get":"d0"}` ← บอร์ดตอบ `{"d0":"1"}` | อ่านค่าดิจิทัลจากขา `D0` (`0` หรือ `1`) |
+| `sensor.get("a0")` | ส่ง `{"get":"a0"}` ← บอร์ดตอบ `{"a0":"512"}` | อ่านค่าอนาล็อกจากขา `A0` (`0` – `1023`) |
+| `sensor.get("key")` | รับ `{"key":"value"}` จากบอร์ด | อ่านค่าตามชื่อ `key` ที่บอร์ดเก็บหรือส่งมา |
+| `sensor.put("key", value)` | ส่ง `{"key":"value"}` ไปยังบอร์ด | ส่ง/บันทึกค่าคู่ `key: value` ไปยังบอร์ด |
+| `sensor.put("key")` | ส่ง `{"key":"1"}` ไปยังบอร์ด | ส่งสัญญาณ `key` (ค่าเริ่มต้น `"1"`) ไปยังบอร์ด |
 
 ---
 
@@ -154,7 +158,7 @@ while (step < 2) {
 
 ### 7. แสดงผลใน Log (`log` / `print`)
 ```js
-log("ระยะทาง:", sensor.distance(), "cm");
+log("ระยะทาง:", sensor.get("distance"), "cm");
 print("พร้อมทำงาน");
 ```
 
@@ -175,19 +179,21 @@ repeat (4) {
 movement.stop();
 ```
 
-### ตัวอย่างที่ 2: หุ่นยนต์หลบสิ่งกีดขวางอัตโนมัติ + กด `Space` เพื่อหยุด (Run Live / Simulate)
+### ตัวอย่างที่ 2: หุ่นยนต์หลบสิ่งกีดขวางอัตโนมัติ + ส่งสถานะด้วย `sensor.put()` (Run Live)
 ```js
 const safeDistance = 25;
 log("เริ่มระบบหลบสิ่งกีดขวาง กด Space เพื่อหยุด");
 
 while (!keyboard.isPressed("Space")) {
-  let d = sensor.distance();
+  let d = sensor.get("distance");
 
   if (d < safeDistance) {
     log("เจอสิ่งกีดขวางที่", d, "cm");
+    sensor.put("alert", "1");
     movement.backward(400ms);
     movement.right(90);
   } else {
+    sensor.put("alert", "0");
     movement.forward(250ms);
   }
 

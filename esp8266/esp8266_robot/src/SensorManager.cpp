@@ -30,11 +30,49 @@ int SensorManager::readAnalog() {
   return analogRead(_anaPin);
 }
 
-String SensorManager::getSensorsJson() {
-  long dist = readDistanceCm();
-  int d0Val = readDigital();
-  int a0Val = readAnalog();
-  return "{\"status\":\"SENSORS\",\"distance\":" + String(dist) +
-         ",\"d0\":" + String(d0Val) +
-         ",\"a0\":" + String(a0Val) + "}";
+String SensorManager::getValue(const String& key) {
+  if (key == "distance") return String(readDistanceCm());
+  if (key == "d0" || key == "D0") return String(readDigital());
+  if (key == "a0" || key == "A0") return String(readAnalog());
+
+  for (int i = 0; i < MAX_SENSOR_KV; i++) {
+    if (_kv[i].used && _kv[i].key == key) {
+      return _kv[i].value;
+    }
+  }
+  return "";
+}
+
+void SensorManager::putValue(const String& key, const String& value) {
+  for (int i = 0; i < MAX_SENSOR_KV; i++) {
+    if (_kv[i].used && _kv[i].key == key) {
+      _kv[i].value = value;
+      Serial.printf("[SENSOR] PUT %s = %s\n", key.c_str(), value.c_str());
+      return;
+    }
+  }
+  for (int i = 0; i < MAX_SENSOR_KV; i++) {
+    if (!_kv[i].used) {
+      _kv[i].used = true;
+      _kv[i].key = key;
+      _kv[i].value = value;
+      Serial.printf("[SENSOR] PUT %s = %s\n", key.c_str(), value.c_str());
+      return;
+    }
+  }
+}
+
+String SensorManager::escapeJson(const String& input) const {
+  String out;
+  out.reserve(input.length() + 4);
+  for (unsigned int i = 0; i < input.length(); i++) {
+    char c = input[i];
+    if (c == '"' || c == '\\') out += '\\';
+    out += c;
+  }
+  return out;
+}
+
+String SensorManager::buildKeyValueJson(const String& key, const String& value) const {
+  return "{\"" + escapeJson(key) + "\":\"" + escapeJson(value) + "\"}";
 }

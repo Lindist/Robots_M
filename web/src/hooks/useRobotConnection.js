@@ -1,7 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+const PROTOCOL_KEYS = new Set([
+  'status',
+  'action',
+  'pins',
+  'config',
+  'scriptLoaded',
+  'totalSteps',
+  'step',
+  'total',
+  'ms',
+  'msg',
+]);
+
+function normalizeSensorValue(raw) {
+  if (typeof raw === 'number' || typeof raw === 'boolean') return raw;
+  const str = String(raw ?? '').trim();
+  if (str !== '' && !Number.isNaN(Number(str))) {
+    return Number(str);
+  }
+  return str;
+}
+
 /**
- * Manage WebSocket connection lifecycle and ESP8266 protocol messages.
+ * Manage WebSocket connection lifecycle, ESP8266 protocol messages, and {"key":"value"} sensor data.
  */
 export function useRobotConnection({
   addLog,
@@ -10,13 +32,13 @@ export function useRobotConnection({
   onScriptDone,
   onScriptDeleted,
   onConfigLoaded,
-  onSensorsUpdate,
   onDisconnectReset,
 }) {
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
   const socketRef = useRef(null);
-  const sensorWaitersRef = useRef([]);
+  const sensorStoreRef = useRef(Object.create(null));
+  const keyWaitersRef = useRef(new Map());
 
   const callbacksRef = useRef({
     addLog,
@@ -25,7 +47,6 @@ export function useRobotConnection({
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
-    onSensorsUpdate,
     onDisconnectReset,
   });
   callbacksRef.current = {
@@ -35,7 +56,6 @@ export function useRobotConnection({
     onScriptDone,
     onScriptDeleted,
     onConfigLoaded,
-    onSensorsUpdate,
     onDisconnectReset,
   };
 
@@ -78,23 +98,23 @@ export function useRobotConnection({
       };
 
       ws.onmessage = (event) => {
+        callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
         try {
           const data = JSON.parse(event.data);
-          if (data.status === 'SENSORS') {
-            const sensors = {
-              distance: Number(data.distance ?? 999),
-              d0: Number(data.d0 ?? 0),
-              a0: Number(data.a0 ?? 0),
-            };
-            callbacksRef.current.onSensorsUpdate?.(sensors);
-            while (sensorWaitersRef.current.length > 0) {
-              const resolve = sensorWaitersRef.current.shift();
-              resolve(sensors);
-            }
-            return;
-          }
 
-          callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
+          // Store any {"key":"value"} pairs sent from the board
+          if (data && typeof data === 'object' && !Array.isArray(data)) {
+            for (const [k, v] of Object.entries(data)) {
+              if (PROTOCOL_KEYS.has(k)) continue;
+              const normalized = normalizeSensorValue(v);
+              sensorStoreRef.current[k] = normalized;
+              const waiters = keyWaitersRef.current.get(k);
+              if (waiters && waiters.length > 0) {
+                keyWaitersRef.current.delete(k);
+                waiters.forEach((resolve) => resolve(normalized));
+              }
+            }
+          }
 
           if (data.status === 'SCRIPT_UPLOADED') {
             callbacksRef.current.addLog(
@@ -118,7 +138,7 @@ export function useRobotConnection({
             const msg = data.msg || 'เกิดข้อผิดพลาด';
             callbacksRef.current.addLog(`❌ ${msg}`, 'err');
             window.alert(msg);
-          } else {
+          } else if (data.status === 'OK') {
             if (data.scriptLoaded !== undefined && data.scriptLoaded > 0) {
               callbacksRef.current.addLog(
                 `📦 บอร์ดมีโปรแกรมเดิมอยู่ ${data.scriptLoaded} ขั้นตอน (โหลดจาก Flash) พร้อมกด Run ได้ทันที`,
@@ -138,7 +158,7 @@ export function useRobotConnection({
             callbacksRef.current.onRobotState({ action: data.action, pins: data.pins });
           }
         } catch {
-          callbacksRef.current.addLog(`RX: ${event.data}`, 'rx');
+          // Non-JSON text message already logged above
         }
       };
     } catch (err) {
@@ -155,37 +175,52 @@ export function useRobotConnection({
     }
   }, [isConnected, connect, disconnect]);
 
-  const sendJson = useCallback((payload, { silent = false } = {}) => {
+  const sendJson = useCallback((payload) => {
     const ws = socketRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       const serialized = JSON.stringify(payload);
       ws.send(serialized);
-      if (!silent) {
-        callbacksRef.current.addLog(`TX: ${serialized}`, 'tx');
-      }
+      callbacksRef.current.addLog(`TX: ${serialized}`, 'tx');
       return true;
     }
     return false;
   }, []);
 
-  const requestSensors = useCallback((fallbackSensors) => {
+  const getSensorValue = useCallback((key) => {
     const ws = socketRef.current;
     if (!ws || ws.readyState !== WebSocket.OPEN) {
-      return Promise.resolve(fallbackSensors);
+      return Promise.resolve(sensorStoreRef.current[key] ?? 0);
     }
+
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
-        sensorWaitersRef.current = sensorWaitersRef.current.filter((fn) => fn !== done);
-        resolve(fallbackSensors);
+        const list = keyWaitersRef.current.get(key) || [];
+        keyWaitersRef.current.set(key, list.filter((fn) => fn !== done));
+        resolve(sensorStoreRef.current[key] ?? 0);
       }, 400);
-      const done = (sensors) => {
+
+      const done = (val) => {
         clearTimeout(timer);
-        resolve(sensors);
+        resolve(val);
       };
-      sensorWaitersRef.current.push(done);
-      ws.send(JSON.stringify({ cmd: 'GET_SENSORS' }));
+
+      const existing = keyWaitersRef.current.get(key) || [];
+      existing.push(done);
+      keyWaitersRef.current.set(key, existing);
+
+      const payload = JSON.stringify({ get: key });
+      ws.send(payload);
+      callbacksRef.current.addLog(`TX: ${payload}`, 'tx');
     });
   }, []);
+
+  const putSensorValue = useCallback((key, value) => {
+    const normalized = normalizeSensorValue(value);
+    sensorStoreRef.current[key] = normalized;
+    const payload = { [key]: String(value) };
+    sendJson(payload);
+    return Promise.resolve(normalized);
+  }, [sendJson]);
 
   useEffect(() => disconnect, [disconnect]);
 
@@ -194,6 +229,7 @@ export function useRobotConnection({
     isConnecting,
     toggleConnection,
     sendJson,
-    requestSensors,
+    getSensorValue,
+    putSensorValue,
   };
 }

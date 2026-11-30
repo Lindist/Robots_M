@@ -181,11 +181,16 @@ void RobotServer::handleTextCommand(uint8_t num, const String& msg) {
     return;
   }
 
-  // 5. อ่านค่าเซนเซอร์จากอุปกรณ์
-  if (msg.indexOf("GET_SENSORS") >= 0) {
-    String res = _sensors.getSensorsJson();
-    _webSocket.sendTXT(num, res);
-    return;
+  // 5. อ่านค่าเซนเซอร์ด้วย {"get":"key"} -> ส่งกลับ {"key":"value"}
+  if (msg.indexOf("\"get\"") >= 0) {
+    String reqKey;
+    String reqVal;
+    if (parseJsonStringPair(msg, reqKey, reqVal) && reqKey == "get" && reqVal.length() > 0) {
+      String val = _sensors.getValue(reqVal);
+      String res = _sensors.buildKeyValueJson(reqVal, val);
+      _webSocket.sendTXT(num, res);
+      return;
+    }
   }
 
   // 6. หยุดฉุกเฉิน
@@ -197,11 +202,60 @@ void RobotServer::handleTextCommand(uint8_t num, const String& msg) {
   }
 
   // 7. คำสั่งด้วยมือ (ยกเลิกสคริปต์ทันที)
-  _scriptEngine.stop();
-  if      (msg.indexOf("FORWARD")  >= 0 || msg == "F") _motors.move("FORWARD");
-  else if (msg.indexOf("BACKWARD") >= 0 || msg == "B") _motors.move("BACKWARD");
-  else if (msg.indexOf("LEFT")     >= 0 || msg == "L") _motors.move("LEFT");
-  else if (msg.indexOf("RIGHT")    >= 0 || msg == "R") _motors.move("RIGHT");
+  if (msg.indexOf("FORWARD") >= 0 || msg == "F" ||
+      msg.indexOf("BACKWARD") >= 0 || msg == "B" ||
+      msg.indexOf("LEFT") >= 0 || msg == "L" ||
+      msg.indexOf("RIGHT") >= 0 || msg == "R") {
+    _scriptEngine.stop();
+    if      (msg.indexOf("FORWARD")  >= 0 || msg == "F") _motors.move("FORWARD");
+    else if (msg.indexOf("BACKWARD") >= 0 || msg == "B") _motors.move("BACKWARD");
+    else if (msg.indexOf("LEFT")     >= 0 || msg == "L") _motors.move("LEFT");
+    else if (msg.indexOf("RIGHT")    >= 0 || msg == "R") _motors.move("RIGHT");
 
-  broadcastStatus();
+    broadcastStatus();
+    return;
+  }
+
+  // 8. รับข้อมูล {"key":"value"} สำหรับ sensor.put("key", value)
+  String kvKey;
+  String kvVal;
+  if (parseJsonStringPair(msg, kvKey, kvVal) && kvKey.length() > 0 && kvKey != "cmd") {
+    _sensors.putValue(kvKey, kvVal);
+    String res = _sensors.buildKeyValueJson(kvKey, kvVal);
+    _webSocket.broadcastTXT(res);
+  }
+}
+
+bool RobotServer::parseJsonStringPair(const String& json, String& outKey, String& outValue) const {
+  int kStart = json.indexOf('"');
+  if (kStart < 0) return false;
+  kStart += 1;
+  int kEnd = json.indexOf('"', kStart);
+  if (kEnd < 0) return false;
+  outKey = json.substring(kStart, kEnd);
+
+  int colon = json.indexOf(':', kEnd + 1);
+  if (colon < 0) return false;
+
+  int pos = colon + 1;
+  while (pos < (int)json.length() && (json[pos] == ' ' || json[pos] == '\t')) {
+    pos++;
+  }
+  if (pos >= (int)json.length()) return false;
+
+  if (json[pos] == '"') {
+    int vStart = pos + 1;
+    int vEnd = json.indexOf('"', vStart);
+    if (vEnd < 0) return false;
+    outValue = json.substring(vStart, vEnd);
+    return true;
+  }
+
+  int vEnd = json.indexOf('}', pos);
+  int comma = json.indexOf(',', pos);
+  if (comma >= 0 && (vEnd < 0 || comma < vEnd)) vEnd = comma;
+  if (vEnd < 0) return false;
+  outValue = json.substring(pos, vEnd);
+  outValue.trim();
+  return true;
 }

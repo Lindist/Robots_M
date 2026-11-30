@@ -252,7 +252,22 @@ export function parseTokensToAst(tokens) {
       return;
     }
 
-    if (obj === 'sensor' || obj === 'keyboard') {
+    if (obj === 'sensor') {
+      if (method === 'get' && args.length !== 1) {
+        throw new ParseError(`บรรทัดที่ ${line}: sensor.get() ต้องระบุชื่อ key 1 ค่า เช่น sensor.get("distance")`);
+      }
+      if (method === 'put' && (args.length < 1 || args.length > 2)) {
+        throw new ParseError(`บรรทัดที่ ${line}: sensor.put() ต้องระบุ ("key") หรือ ("key", value)`);
+      }
+      if (!['get', 'put', 'distance', 'analog', 'digital', 'read'].includes(method)) {
+        throw new ParseError(`บรรทัดที่ ${line}: ไม่รู้จักคำสั่ง sensor.${methodName} (ใช้ sensor.get / sensor.put)`);
+      }
+      usesSensorOrKeyboard = true;
+      commandCount += 1;
+      return;
+    }
+
+    if (obj === 'keyboard') {
       usesSensorOrKeyboard = true;
       commandCount += 1;
       return;

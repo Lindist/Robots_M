@@ -363,7 +363,7 @@ export async function executeAstLive(ast, {
   calibration,
   signal,
   onAction,
-  readSensor,
+  sensor,
   keyboard,
   onLog,
   onSnapshot,
@@ -475,8 +475,30 @@ export async function executeAstLive(ast, {
         }
 
         if (node.object === 'sensor') {
+          if (node.method === 'get') {
+            const key = String(unwrap(evalArgs[0]));
+            const reading = await sensor.get(key);
+            emitSnapshot(scope, `sensor.get("${key}") → ${reading}`);
+            return reading;
+          }
+          if (node.method === 'put') {
+            const key = String(unwrap(evalArgs[0]));
+            const rawVal = evalArgs.length >= 2 ? unwrap(evalArgs[1]) : '1';
+            const valStr = String(rawVal);
+            await sensor.put(key, valStr);
+            emitSnapshot(scope, `sensor.put("${key}", "${valStr}")`);
+            return valStr;
+          }
           const target = evalArgs[0] !== undefined ? String(unwrap(evalArgs[0])) : '';
-          const reading = await readSensor(node.method, target);
+          const fallbackKey =
+            node.method === 'read'
+              ? target
+              : node.method === 'analog'
+                ? 'a0'
+                : node.method === 'digital'
+                  ? (target || 'd0')
+                  : 'distance';
+          const reading = await sensor.get(fallbackKey);
           emitSnapshot(scope, `sensor.${node.method}() → ${reading}`);
           return reading;
         }

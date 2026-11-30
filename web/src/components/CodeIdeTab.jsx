@@ -1,16 +1,9 @@
 import React, { useRef } from 'react';
-import LiveMonitorPanel from './LiveMonitorPanel';
 
 export default function CodeIdeTab({
   code,
   compileResult,
-  sensors,
-  lastKey,
-  variables,
-  isConnected,
   onCodeChange,
-  onChangeSensor,
-  onFetchBoardSensors,
   onSimulate,
   onUpload,
   onRunRobot,
@@ -118,15 +111,6 @@ export default function CodeIdeTab({
         {statusText}
       </div>
 
-      <LiveMonitorPanel
-        sensors={sensors}
-        lastKey={lastKey}
-        variables={variables}
-        isConnected={isConnected}
-        onChangeSensor={onChangeSensor}
-        onFetchBoardSensors={onFetchBoardSensors}
-      />
-
       <div className="cheatsheet">
         <b>การเคลื่อนที่ & เวลา:</b>{' '}
         <code>movement.forward(2m)</code> <code>movement.backward(1.5s)</code>{' '}
@@ -138,10 +122,10 @@ export default function CodeIdeTab({
         <code>repeat(4) &#123; ... &#125;</code> <code>for(let i=0; i&lt;3; i++)</code>{' '}
         <code>while(...)</code>
         <br />
-        <b>เซนเซอร์ & คีย์บอร์ด:</b>{' '}
-        <code>sensor.distance()</code> <code>sensor.analog()</code>{' '}
-        <code>sensor.digital("D0")</code> <code>keyboard.isPressed("W")</code>{' '}
-        <code>keyboard.wait("Space")</code> <code>log(x)</code>
+        <b>เซนเซอร์ (JSON &#123;&quot;key&quot;:&quot;value&quot;&#125;) & คีย์บอร์ด:</b>{' '}
+        <code>sensor.get(&quot;distance&quot;)</code> <code>sensor.put(&quot;key&quot;, val)</code>{' '}
+        <code>keyboard.isPressed(&quot;W&quot;)</code> <code>keyboard.wait(&quot;Space&quot;)</code>{' '}
+        <code>log(x)</code>
       </div>
     </div>
   );

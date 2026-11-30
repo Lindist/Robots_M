@@ -62,7 +62,7 @@ export function useRobotSimulation({ onStepAction, onProgress, onLog }) {
     runNext();
   }, [onProgress, onStepAction, stopSimulation]);
 
-  const startAstProgram = useCallback(async (ast, { calibration, onAction, readSensor, keyboard }) => {
+  const startAstProgram = useCallback(async (ast, { calibration, onAction, sensor, keyboard }) => {
     stopSimulation();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -75,7 +75,7 @@ export function useRobotSimulation({ onStepAction, onProgress, onLog }) {
       calibration,
       signal: controller.signal,
       onAction,
-      readSensor,
+      sensor,
       keyboard,
       onLog,
       onSnapshot: (snap) => {

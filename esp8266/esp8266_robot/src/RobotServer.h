@@ -35,6 +35,7 @@ private:
   void handleHttpCmd();
   void handleWebSocketEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t length);
   void handleTextCommand(uint8_t num, const String& msg);
+  bool parseJsonStringPair(const String& json, String& outKey, String& outValue) const;
 
   MotorController& _motors;
   SensorManager& _sensors;

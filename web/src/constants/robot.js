@@ -38,12 +38,6 @@ export const KEY_ACTION_MAP = {
   Space: 'STOP',
 };
 
-export const DEFAULT_SENSORS = {
-  distance: 100,
-  d0: 0,
-  a0: 512,
-};
-
 export const DEFAULT_SCRIPT = `// เขียนชุดคำสั่งหุ่นยนต์ที่นี่
 let speedDist = 50cm;
 

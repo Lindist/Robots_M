@@ -66,12 +66,14 @@ test('compiles variables, arithmetic, if/else, repeat, and for loops into Flash 
   ]);
 });
 
-test('marks sensor and keyboard programs as live and executes AST runtime', async () => {
+test('executes sensor.get("key") and sensor.put("key", value) with keyboard in live runtime', async () => {
   const code = `
     let limit = 30;
-    let d = sensor.distance();
+    let d = sensor.get("distance");
     if (d < limit) {
       log("obstacle", d);
+      sensor.put("alert", "on");
+      sensor.put("ping");
       movement.backward(10ms);
     } else {
       movement.forward(10ms);
@@ -86,6 +88,7 @@ test('marks sensor and keyboard programs as live and executes AST runtime', asyn
 
   const actions = [];
   const logs = [];
+  const putEvents = [];
   const controller = new AbortController();
 
   const execRes = await executeAstLive(compiled.ast, {
@@ -94,7 +97,12 @@ test('marks sensor and keyboard programs as live and executes AST runtime', asyn
     onAction: async (act) => {
       actions.push(act);
     },
-    readSensor: async (method) => (method === 'distance' ? 15 : 0),
+    sensor: {
+      get: async (key) => (key === 'distance' ? 15 : 0),
+      put: async (key, value) => {
+        putEvents.push({ [key]: value });
+      },
+    },
     keyboard: {
       isPressed: (k) => k.toUpperCase() === 'W',
       getLast: () => 'W',
@@ -104,6 +112,7 @@ test('marks sensor and keyboard programs as live and executes AST runtime', asyn
   });
 
   assert.equal(execRes.error, undefined);
+  assert.deepEqual(putEvents, [{ alert: 'on' }, { ping: '1' }]);
   assert.deepEqual(actions, ['BACKWARD', 'LEFT', 'STOP']);
   assert.equal(logs.length, 1);
   assert.match(logs[0], /obstacle 15/);
@@ -111,5 +120,6 @@ test('marks sensor and keyboard programs as live and executes AST runtime', asyn
 
 test('returns descriptive error on invalid syntax or empty program', () => {
   assert.match(parseRobotCode('movement.fly(10m);').error, /บรรทัดที่ 1/);
+  assert.match(parseRobotCode('sensor.get();').error, /sensor\.get/);
   assert.equal(parseRobotCode('// only comments\n\n').error, 'ไม่มีคำสั่งในโค้ด');
 });
