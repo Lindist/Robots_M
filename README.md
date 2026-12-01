@@ -255,3 +255,48 @@ movement.forward(1m);
 wait(500ms);
 movement.stop();
 ```
+
+---
+
+## 📦 เวอร์ชันแบบฝังบนบอร์ดโดยตรง (`robotResize`) — Editor + Log + Manual Control
+
+สำหรับกรณีที่ต้องการใช้งานแบบเรียบง่าย เปิดหน้าเว็บจาก IP ของบอร์ดโดยตรง (`http://192.168.4.1`) โดยไม่ต้องรัน React Web IDE บนคอมพิวเตอร์ และไม่ใช้ Bytecode / `if-else` / `loop` / `keyboard` สามารถอัปโหลดโค้ดจาก [robotResize.ino](file:///d:/allproject/Robots/esp8266/robotResize/robotResize.ino) ได้ทันที (ใช้ไลบรารีมาตรฐานในชุดบอร์ด ESP8266 Core ไม่ต้องติดตั้งไลบรารีเพิ่ม)
+
+### โครงสร้างไฟล์ของ `robotResize`
+- [robotResize.ino](file:///d:/allproject/Robots/esp8266/robotResize/robotResize.ino) — ไฟล์หลัก (`setup` / `loop`)
+- [RobotConfig.h](file:///d:/allproject/Robots/esp8266/robotResize/src/RobotConfig.h) — กำหนดขามอเตอร์ (`D1`, `D2`, `D5`, `D6`), ค่า WiFi SoftAP และค่าเริ่มต้น EEPROM/LittleFS
+- [MotorController.h](file:///d:/allproject/Robots/esp8266/robotResize/src/MotorController.h) / [MotorController.cpp](file:///d:/allproject/Robots/esp8266/robotResize/src/MotorController.cpp) — ควบคุมมอเตอร์ 4 ขา (`FORWARD`, `BACKWARD`, `LEFT`, `RIGHT`, `STOP`)
+- [StorageManager.h](file:///d:/allproject/Robots/esp8266/robotResize/src/StorageManager.h) / [StorageManager.cpp](file:///d:/allproject/Robots/esp8266/robotResize/src/StorageManager.cpp) — จัดการบันทึกค่าเวลาต่อ Step (`stepMs`, `turnMs`) ลง **EEPROM** (`512 bytes`) และเก็บโปรแกรม (`/program.txt`) กับ Log (`/robot.log`) ลง **LittleFS** (Flash Size)
+- [StepRunner.h](file:///d:/allproject/Robots/esp8266/robotResize/src/StepRunner.h) / [StepRunner.cpp](file:///d:/allproject/Robots/esp8266/robotResize/src/StepRunner.cpp) — แปลงคำสั่งทีละบรรทัดและสั่งวิ่งแบบ Non-blocking
+- [WebUi.h](file:///d:/allproject/Robots/esp8266/robotResize/src/WebUi.h) — หน้าเว็บ **Step Editor + Manual Control + Log** ฝังใน `PROGMEM` (ไม่ใช้ CDN)
+- [RobotHttpServer.h](file:///d:/allproject/Robots/esp8266/robotResize/src/RobotHttpServer.h) / [RobotHttpServer.cpp](file:///d:/allproject/Robots/esp8266/robotResize/src/RobotHttpServer.cpp) — Web Server พอร์ต `80` และ HTTP API
+
+### คู่มือการใช้งาน Editor และ Manual Control บนบอร์ด (`robotResize`)
+
+1. เชื่อมต่อ WiFi **`Robot_ESP8266`** (รหัสผ่าน `password123`) แล้วเปิดเบราว์เซอร์ไปที่ **`http://192.168.4.1`**
+2. **การเชื่อมต่อ IP:** ช่อง `IP` ด้านบนจะดึง `192.168.4.1` ให้อัตโนมัติ (หรือกรอก IP ใหม่แล้วกด **Connect**)
+3. **Step Editor (ซ้าย ขวา หน้า หลัง + จำนวน Step):**
+   - เขียนคำสั่งบรรทัดละ 1 คำสั่ง (หรือกดปุ่ม `+ FORWARD`, `+ BACKWARD`, `+ LEFT`, `+ RIGHT`, `+ STOP` เพื่อแทรก):
+     ```text
+     FORWARD 3
+     RIGHT 1
+     FORWARD 2
+     LEFT 1
+     BACKWARD 2
+     ```
+   - กด **Save Flash** เพื่อบันทึกลง `/program.txt` ใน LittleFS, **Load** เพื่อโหลดกลับมา, **Run** เพื่อสั่งวิ่ง, และ **STOP** เพื่อหยุดทันที
+   - ปรับค่าเวลา `Move` (`stepMs`) และ `Turn` (`turnMs`) แล้วกด **Save EEPROM** เพื่อบันทึกลง EEPROM
+4. **Manual Control และการยิงคำสั่งผ่าน IP แบบ Manual:**
+   - ปุ่ม D-Pad 5 ทิศทาง (**เดินหน้า**, **ซ้าย**, **หยุด**, **ขวา**, **ถอยหลัง**) พร้อมควบคุมด้วยคีย์บอร์ด **`W` / `A` / `S` / `D`**, **ปุ่มลูกศร**, และ **`Spacebar`** = หยุด (ทำงานเมื่อไม่ได้พิมพ์อยู่ในช่อง Input/Editor)
+   - สวิตช์ Checkbox **`โหมดกดค้าง (ปล่อย = หยุด)`**:
+     - **เปิด (ติ๊กถูก):** กดปุ่มหรือกดคีย์ค้างเพื่อให้หุ่นยนต์เคลื่อนที่ และจะหยุดอัตโนมัติทันทีเมื่อปล่อยปุ่ม/ปล่อยคีย์
+     - **ปิด (ไม่ติ๊ก):** กดแล้วมอเตอร์จะหมุนต่อเนื่องตลอด จนกว่าจะกดทิศทางอื่นหรือกดปุ่ม **หยุด** / **`Spacebar`**
+   - ตัวเลือก **Step Mode**: หากติ๊กเลือก จะสั่งวิ่งตามจำนวน Step ที่กำหนดแล้วหยุดเอง
+   - สามารถยิงคำสั่งผ่าน URL ในเบราว์เซอร์ได้โดยตรง เช่น:
+     - `http://192.168.4.1/cmd?action=FORWARD&step=3` (เดินหน้า 3 step แล้วหยุด)
+     - `http://192.168.4.1/cmd?action=LEFT&step=1` (หมุนซ้าย 1 step)
+     - `http://192.168.4.1/cmd?action=FORWARD` (เดินหน้าต่อเนื่องจนกว่าจะสั่งหยุด)
+     - `http://192.168.4.1/cmd?action=STOP` (หยุดมอเตอร์ทันที)
+     - `http://192.168.4.1/api/run` / `/api/stop` / `/api/status` / `/api/logs`
+5. **Board Log:** แสดงประวัติคำสั่งและการทำงานที่บันทึกใน `/robot.log` บน Flash พร้อมปุ่ม **Refresh** และ **Clear Log**
+
