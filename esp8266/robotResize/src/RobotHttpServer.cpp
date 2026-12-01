@@ -117,15 +117,17 @@ void RobotHttpServer::handleCmd() {
     }
     _httpServer.send(200, "application/json",
                      "{\"ok\":true,\"action\":\"" + escapeJson(_motors.getCurrentAction()) +
-                     "\",\"step\":" + String(st) + "}");
+                     "\",\"step\":" + String(st) + "," + _motors.getPinsJson() +
+                     "," + _runner.getStatusJson() + "}");
     return;
   }
 
   _runner.stop(false);
   _motors.move(act);
-  _storage.appendLog("[MANUAL] " + _motors.getCurrentAction());
+  _storage.appendLog("[MANUAL] " + _motors.getCurrentAction(), false);
   _httpServer.send(200, "application/json",
-                   "{\"ok\":true,\"action\":\"" + escapeJson(_motors.getCurrentAction()) + "\"}");
+                   "{\"ok\":true,\"action\":\"" + escapeJson(_motors.getCurrentAction()) +
+                   "\"," + _motors.getPinsJson() + "," + _runner.getStatusJson() + "}");
 }
 
 void RobotHttpServer::handleStatus() {
@@ -203,7 +205,9 @@ void RobotHttpServer::handleStop() {
     return;
   }
   _runner.stop(true);
-  _httpServer.send(200, "application/json", "{\"ok\":true,\"action\":\"STOP\"}");
+  _httpServer.send(200, "application/json",
+                   "{\"ok\":true,\"action\":\"STOP\"," + _motors.getPinsJson() +
+                   "," + _runner.getStatusJson() + "}");
 }
 
 void RobotHttpServer::handleGetConfig() {

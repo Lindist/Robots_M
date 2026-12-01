@@ -28,8 +28,8 @@ public:
   String loadScript();
   bool deleteScript();
 
-  // Persistent log (LittleFS + RAM fallback)
-  void appendLog(const String& message);
+  // Persistent log (LittleFS + RAM ring buffer)
+  void appendLog(const String& message, bool persistToFlash = true);
   String readLogs();
   bool clearLogs();
 
@@ -39,11 +39,12 @@ public:
 private:
   uint16_t computeChecksum(uint16_t magic, uint16_t stepMs, uint16_t turnMs) const;
   void trimLogFileIfNeeded();
+  void loadLogsIntoRam();
   void appendRamLog(const String& line);
 
   static constexpr const char* SCRIPT_FILE = "/program.txt";
   static constexpr const char* LOG_FILE = "/robot.log";
-  static constexpr size_t RAM_LOG_LINES = 30;
+  static constexpr size_t RAM_LOG_LINES = 40;
 
   bool _fsReady = false;
   uint16_t _stepMs = 500;

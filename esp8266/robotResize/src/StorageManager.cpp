@@ -22,6 +22,7 @@ bool StorageManager::begin() {
     }
   }
 
+  loadLogsIntoRam();
   appendLog("System booted (EEPROM stepMs=" + String(_stepMs) + ", turnMs=" + String(_turnMs) + ")");
   return _fsReady;
 }
@@ -100,6 +101,20 @@ bool StorageManager::deleteScript() {
   return LittleFS.remove(SCRIPT_FILE);
 }
 
+void StorageManager::loadLogsIntoRam() {
+  if (!_fsReady || !LittleFS.exists(LOG_FILE)) return;
+  File f = LittleFS.open(LOG_FILE, "r");
+  if (!f) return;
+  while (f.available()) {
+    String line = f.readStringUntil('\n');
+    line.replace("\r", "");
+    if (line.length() > 0) {
+      appendRamLog(line);
+    }
+  }
+  f.close();
+}
+
 void StorageManager::appendRamLog(const String& line) {
   _ramLogs[_ramLogHead] = line;
   _ramLogHead = (_ramLogHead + 1) % RAM_LOG_LINES;
@@ -129,13 +144,13 @@ void StorageManager::trimLogFileIfNeeded() {
   }
 }
 
-void StorageManager::appendLog(const String& message) {
+void StorageManager::appendLog(const String& message, bool persistToFlash) {
   unsigned long sec = millis() / 1000;
   String line = "[" + String(sec) + "s] " + message;
   Serial.println("[LOG] " + line);
   appendRamLog(line);
 
-  if (!_fsReady) return;
+  if (!persistToFlash || !_fsReady) return;
   trimLogFileIfNeeded();
   File f = LittleFS.open(LOG_FILE, "a");
   if (f) {
@@ -145,15 +160,6 @@ void StorageManager::appendLog(const String& message) {
 }
 
 String StorageManager::readLogs() {
-  if (_fsReady && LittleFS.exists(LOG_FILE)) {
-    File f = LittleFS.open(LOG_FILE, "r");
-    if (f) {
-      String content = f.readString();
-      f.close();
-      return content;
-    }
-  }
-
   String out = "";
   size_t start = (_ramLogHead + RAM_LOG_LINES - _ramLogCount) % RAM_LOG_LINES;
   for (size_t i = 0; i < _ramLogCount; i++) {
